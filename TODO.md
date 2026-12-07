@@ -11,7 +11,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 
 - [x] 2. Service skeleton, config, and LAN bind
   - AC: `mvn verify` passes; JDK `com.sun.net.httpserver.HttpServer` starts via a thin adapter (no framework); binds to the configured LAN interface (never 0.0.0.0); config covers working hours (default Mon–Fri 08:00–17:00 `America/Chicago`), Ollama URL, API key, idle threshold (default 15 min); server starts and stops cleanly in a test.
-- [ ] 3. Domain model and Aether store ports
+- [x] 3. Domain model and Aether store ports
   - AC: Models for presence events, check-in entries (supporting multiple sub-tasks with a split), and mapping records (with snapshot fields for sub-task id + title); store ports for each; append-only semantics enforced at the service layer (no update/delete paths); unit tests pass against `aether-store-memory` (FR-6, FR-10, FR-14).
 - [ ] 4. API auth and clock handling
   - AC: Shared API-key header required on every endpoint; missing/wrong key yields 401; per-agent keys supported for revocation; all timestamps stored as UTC instants plus zone; presence-window derivation applies a configurable clock-skew guard between agent and Studio clocks, with tests for skewed input.

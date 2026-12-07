@@ -3,6 +3,31 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-07 — TODO item 3: domain model and store ports
+
+- Finished the item-3 implementation (files were already drafted; this pass
+  reviewed them for correctness/style and closed the item).
+- Models (immutable records, compact-constructor validation):
+  - `PresenceEvent` (agent-generated id, type, UTC instant, zone) +
+    `PresenceEventType` enum (ACTIVE/IDLE/LOCKED/WOKE) — FR-12 dedup id.
+  - `CheckInEntry` (id, timestamp, zone, notes, presence window,
+    `List<SubTaskSplit>` splits defensively copied, nullable `correctsId`
+    for corrections) — FR-3/FR-6/FR-14.
+  - `SubTaskSplit` (subTaskId + `Duration` minutes, rejects negative).
+  - `MappingRecord` (id, entryId, snapshotted subTaskId/subTaskTitle,
+    mappedAt) — separate append-only records, never entry edits.
+- Store ports `PresenceEventStore`, `CheckInEntryStore`,
+  `MappingRecordStore`: append + read (`findAll`, plus `findById` /
+  `findByEntryId`) only — no update/delete path exists by design (FR-6).
+- Tests: `InMemoryHeedStores` (in-memory adapters for the ports) and
+  `HeedStoreTest` — 5 tests covering append/find order, multiple splits,
+  correction-append referencing the original, mapping snapshot fields,
+  negative-minutes rejection (FR-6, FR-10, FR-14).
+- Style fix applied: `assertEquals(null, ...)` → `assertNull` in
+  `HeedStoreTest.correctionAppendsNewEntryReferencingOriginal`.
+- `mvn -q verify`: green. Checked off TODO item 3; committed source,
+  TODO.md, and this log (target/ noise left alone per Housekeeping).
+
 ## 2026-12-07 — TODO item 2: service skeleton, config, and LAN bind
 
 - Explored the baseline: empty src tree, PRD.md v0.2, TODO.md, pom.xml
