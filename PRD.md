@@ -199,13 +199,14 @@ windows.
   unmatched items are batched into one no-carrier post per day. Mapping
   records snapshot sub-task title and id at mapping time. Mapping is
   never a prompt-time requirement.
-- Where the Swift agent repo lives and its name.
+- Swift agent repo location: resolved — the agent lives in this
+  repository under `agent/` (Shawn, 2026-12-07).
 - Rollup output format: Markdown report (Shawn, 2026-12-07). JSON may
   remain as the API representation; the pitch artifact is Markdown.
   Review/redact step before any rollup leaves the machine.
-- Work Mac security policy: confirm that a self-built menu-bar app
-  calling the Studio over the LAN is OK under Shawn's work security
-  policy (Peyton, 2026-12-07).
+- Work Mac security policy: approved (Shawn, 2026-12-07) — a
+  self-built macOS menu-bar app calling the Studio over the LAN is OK
+  under Shawn's work security policy.
 
 ## 7a. Build & review workflow (Shawn, 2026-12-07)
 

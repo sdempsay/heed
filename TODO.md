@@ -4,7 +4,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 
 ## Groundwork
 
-- [ ] 1. Confirm release-blocking decisions (non-code)
+- [x] 1. Confirm release-blocking decisions (non-code)
   - AC: Work-security-policy sign-off for a self-built menu-bar app calling the Studio over LAN is confirmed and recorded (PRD §7); Swift agent repo name/location decided; both answers folded into PRD.md.
 
 ## Studio service (Java 21, this repo)
