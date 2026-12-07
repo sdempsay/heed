@@ -1,0 +1,48 @@
+package org.dempsay.pulse;
+
+import java.net.InetAddress;
+import java.time.Duration;
+import java.util.Objects;
+
+/**
+ * Studio service configuration.
+ *
+ * <p>The bind address must name a specific interface; wildcard addresses
+ * such as {@code 0.0.0.0} are rejected so the listener is never exposed
+ * on every interface.
+ *
+ * @param bindAddress LAN interface to bind
+ * @param port TCP port; 0 selects an ephemeral port
+ * @param workingHours working-hours window for scheduler decisions
+ * @param ollamaUrl Ollama base URL used for prompt phrasing
+ * @param apiKey shared API key required on every endpoint
+ * @param idleThreshold machine-idle threshold beyond which prompts are suppressed
+ * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
+ * @since 1.0.0
+ */
+public record HeedConfig(
+        InetAddress bindAddress,
+        int port,
+        WorkingHours workingHours,
+        String ollamaUrl,
+        String apiKey,
+        Duration idleThreshold) {
+
+    /** Default Ollama base URL (PRD 5.2). */
+    public static final String DEFAULT_OLLAMA_URL = "http://10.6.66.221:11434";
+
+    /** Default machine-idle threshold (FR-1). */
+    public static final Duration DEFAULT_IDLE_THRESHOLD = Duration.ofMinutes(15);
+
+    public HeedConfig {
+        Objects.requireNonNull(bindAddress, "bindAddress");
+        if (bindAddress.isAnyLocalAddress()) {
+            throw new IllegalArgumentException(
+                    "bindAddress must name a specific interface, not a wildcard");
+        }
+        Objects.requireNonNull(workingHours, "workingHours");
+        Objects.requireNonNull(ollamaUrl, "ollamaUrl");
+        Objects.requireNonNull(apiKey, "apiKey");
+        Objects.requireNonNull(idleThreshold, "idleThreshold");
+    }
+}
