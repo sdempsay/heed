@@ -1,0 +1,49 @@
+# TODO — Heed
+
+Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent depends on the service's HTTP contract. Each item is sized for one implementation run.
+
+## Groundwork
+
+- [ ] 1. Confirm release-blocking decisions (non-code)
+  - AC: Work-security-policy sign-off for a self-built menu-bar app calling the Studio over LAN is confirmed and recorded (PRD §7); Swift agent repo name/location decided; both answers folded into PRD.md.
+
+## Studio service (Java 21, this repo)
+
+- [ ] 2. Service skeleton, config, and LAN bind
+  - AC: `mvn verify` passes; JDK `com.sun.net.httpserver.HttpServer` starts via a thin adapter (no framework); binds to the configured LAN interface (never 0.0.0.0); config covers working hours (default Mon–Fri 08:00–17:00 `America/Chicago`), Ollama URL, API key, idle threshold (default 15 min); server starts and stops cleanly in a test.
+- [ ] 3. Domain model and Aether store ports
+  - AC: Models for presence events, check-in entries (supporting multiple sub-tasks with a split), and mapping records (with snapshot fields for sub-task id + title); store ports for each; append-only semantics enforced at the service layer (no update/delete paths); unit tests pass against `aether-store-memory` (FR-6, FR-10, FR-14).
+- [ ] 4. API auth and clock handling
+  - AC: Shared API-key header required on every endpoint; missing/wrong key yields 401; per-agent keys supported for revocation; all timestamps stored as UTC instants plus zone; presence-window derivation applies a configurable clock-skew guard between agent and Studio clocks, with tests for skewed input.
+- [ ] 5. Presence events endpoint (`POST /events`)
+  - AC: Accepts batched presence transitions (active/idle/locked/woke); each event carries an agent-generated id and is persisted via the store port; resubmitting a known id is a silent no-op (dedup verified by test replaying a batch twice); events are accepted all day, independent of working hours (FR-9).
+- [ ] 6. Check-in entries endpoint (`POST /entries`)
+  - AC: Stores timestamp, presence window, elapsed derived from that window (never a user-supplied wall-clock estimate), notes, and sub-task split; accepts entries with no sub-task mapping; correction of an entry appends a new entry referencing the original id (FR-3, FR-6, FR-11, FR-14); tests cover split entries and correction append.
+- [ ] 7. Scheduler and prompt policy (`GET /state`)
+  - AC: Returns policy (`ask` / `quiet` / away-recovery) plus open SP sub-tasks; cadence counts 45 minutes of *active presence* since the last check-in (not wall clock); weekends skipped; outside working hours the service never prompts on a schedule (policy only `quiet` or active-machine prompts); documented poll interval and backoff for when the service is down; tests for each policy outcome and working-hours boundary.
+- [ ] 8. Away-recovery flow (FR-2)
+  - AC: After away > 30 minutes, policy switches to a recovery question covering the away window; a due prompt is held until a configurable input lull (seconds without typing); contract supports one-tap "snooze 15" and "in a meeting" replies; tests cover transition into/out of away and lull holding.
+- [ ] 9. Ollama prompt phrasing and reply parsing
+  - AC: Prompt phrasing and reply parsing call Ollama with a short timeout; unreachable or slow Ollama falls back to canned prompts and raw-text storage with `parsed: false` — entries are never dropped and are accepted while Ollama is down (FR-4, FR-5); tests stub Ollama down/degraded/slow.
+- [ ] 10. Re-parse sweep
+  - AC: On Ollama recovery, a sweep re-parses entries flagged `parsed: false` into structured records without altering the append-only originals; sweep is test-covered with a memory store.
+- [ ] 11. Daily summarization and sub-task mapping (FR-11)
+  - AC: Job triggers on the first active event of the day and catches up for missed days; maps the previous day's entries to SP sub-tasks; mapping records are separate append-only records that snapshot sub-task id and title at mapping time; unmatched work is batched into exactly one no-carrier post per day; tests cover catch-up and snapshot immutability.
+- [ ] 12. Weekly rollup (`GET /week` + Markdown artifact)
+  - AC: Rollup reads the store, maps entries to SP sub-tasks, and lists planned-vs-recorded time plus unplanned time; JSON served at `GET /week`; Markdown report is the pitch artifact; a review/redact step must pass before any rollup leaves the machine (FR-7); tests include an unplanned-time case and redaction gating.
+- [ ] 13. Presence-event retention/archiving (FR-15)
+  - AC: Once raw presence events are rolled into entries, an archiving job retires them from the live append-only store per configuration; entries and mappings remain intact and queryable; verified by test showing store growth stops after archiving.
+
+## Mac agent (Swift, macOS 14+ menu-bar app — repo location from item 1)
+
+- [ ] 14. Presence sensing and event emission
+  - AC: Idle time via `CGEventSource` and lock/sleep/wake via NSWorkspace notifications; no Accessibility permission required; emits batched presence events with unique ids and UTC timestamps to `POST /events`; unit-testable sensing logic.
+- [ ] 15. Prompt UI and policy polling
+  - AC: Polls `GET /state` at the documented interval with backoff; prompts only when policy says ask **and** the machine is active; prompts surface as native notifications with a quick-reply field, plus a menu-bar badge/popover that holds a pending prompt until answered; idle beyond the configured threshold suppresses prompts (FR-1).
+- [ ] 16. Offline mode, queue, and Keychain auth (FR-12, FR-13)
+  - AC: When the Studio is unreachable, the agent prompts on a local 45-minute active timer with canned prompts; answers and presence events queue locally with unique ids and UTC timestamps and flush in order on reconnect (service dedup prevents double-counting); queue is capped at 14 days and a menu-bar warning appears if the queue cannot sync; the API key is read from the macOS Keychain, never a plaintext config file.
+
+## Documentation
+
+- [ ] 17. README
+  - AC: Written after the service skeleton exists so jokes reference real behavior; carries the same voice as the `exceptional` and `no-carrier` READMEs (hook, vibe section, self-aware humor about check-ins that ping you when you're gone, light technical voice — not corporate, not dry); documents build, run, and the HTTP contract.
