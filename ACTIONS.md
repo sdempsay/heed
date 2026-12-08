@@ -3,6 +3,56 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-08 — TODO item 8: away-recovery flow (FR-2)
+
+- `Scheduler.decision(studioNow, events, entries, replies)` now returns a
+  top-level `Decision(policy, awayWindow)` record; `awayWindow` is non-null
+  only for AWAY_RECOVERY (enforced by the record's constructor). The old
+  `policy(...)` method delegates with no replies, so existing call sites are
+  unchanged.
+- Away window exposure: `StateWire` gained `@JsonInclude(NON_NULL)` and an
+  `awayWindow` field (`AwayWindowWire(start, end)`, ISO strings) present only
+  when the policy is away-recovery; `StateEndpoint` reads the reply store and
+  calls `decision()`.
+- Input lull: `HeedConfig` gained a trailing `inputLull` component
+  (`DEFAULT_INPUT_LULL` 5 s, non-negative validated), and `Scheduler` takes
+  it as a constructor argument. A due ASK or AWAY_RECOVERY prompt is held
+  (quiet) while the latest observed event is within the lull of
+  `studioNow`, so prompts never land mid-sentence; released once the lull
+  passes without typing.
+- One-tap replies (FR-2): new `ReplyKind` (SNOOZE_15 / IN_A_MEETING with
+  wire values `snooze-15` / `in-a-meeting`), `PromptReply` record
+  (id/kind/timestamp/zone), `PromptReplyStore` port,
+  `AetherPromptReplyStore`, and `PromptRepliesEndpoint` for
+  `POST /replies` mirroring the check-in endpoint: API-key 401, bad kind or
+  timestamp or zone → 400, clock-skew guard → 400, known id → silent 200,
+  append failure → 500.
+- Snooze semantics: `snooze-15` suppresses ALL prompts — including
+  away-recovery — for `Scheduler.SNOOZE` (15 min) from the reply timestamp;
+  replies dated after `studioNow` are ignored until the clock reaches them.
+- In-a-meeting semantics (ASSUMPTION, option (a) — the fork was never
+  answered, recorded in PRD-update.md): an `in-a-meeting` reply holds
+  scheduled ASK prompts until a check-in entry is posted at/after the reply
+  timestamp; away-recovery is NOT suppressed (highest-value prompt).
+- Policy evaluation order in `decision()`: no events → quiet; latest
+  IDLE/LOCKED → quiet; snoozed → quiet; away-recovery due (lull-held →
+  quiet) → away-recovery with window; in-meeting hold → quiet; outside
+  working hours → quiet; cadence < 45 min → quiet; else ASK (lull-held →
+  quiet).
+- Tests: new `PromptRepliesEndpointTest` (6 cases: snooze/meeting happy
+  paths, 401 without key, malformed bodies, dedup, skew); `SchedulerTest`
+  grew to 28 (away window present/absent on decision, lull hold/release for
+  ASK and AWAY_RECOVERY, snooze suppresses all incl. away-recovery, meeting
+  hold/release, meeting does not hold away-recovery, future-dated replies
+  ignored); `StateEndpointTest` gained awayWindow-present/omitted wire
+  cases; `HeedStoreTest` gained a reply-store round-trip;
+  `HttpAdapterTest` gained `rejectsNegativeInputLull`. All 69 tests green
+  (`mvn -q verify`).
+- TODO line 61 (notes nullability) stays open: `PromptReply` has no notes
+  field, so a one-tap reply never hits the non-null notes rule — the
+  original question (whether empty/absent notes should be allowed on
+  entries) is untouched.
+
 ## 2026-12-07 — TODO item 7: scheduler and prompt policy
 
 - Added `PromptPolicy` (ASK/QUIET/AWAY_RECOVERY with lowercase

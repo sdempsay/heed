@@ -32,6 +32,7 @@ public class HeedStoreTest {
     private AetherPresenceEventStore presenceEvents;
     private AetherCheckInEntryStore entries;
     private AetherMappingRecordStore mappings;
+    private AetherPromptReplyStore replies;
 
     /**
      * Builds the port adapters over fresh in-memory Aether stores.
@@ -43,9 +44,11 @@ public class HeedStoreTest {
         final AetherResourceStore<PresenceEvent> eventStore = new InMemoryAetherResourceStore<>();
         final AetherResourceStore<CheckInEntry> entryStore = new InMemoryAetherResourceStore<>();
         final AetherResourceStore<MappingRecord> recordStore = new InMemoryAetherResourceStore<>();
+        final AetherResourceStore<PromptReply> replyStore = new InMemoryAetherResourceStore<>();
         presenceEvents = new AetherPresenceEventStore(eventStore);
         entries = new AetherCheckInEntryStore(entryStore);
         mappings = new AetherMappingRecordStore(recordStore);
+        replies = new AetherPromptReplyStore(replyStore);
     }
 
     /**
@@ -128,6 +131,38 @@ public class HeedStoreTest {
         assertEquals(List.of(first, second), byEntry.response());
 
         final ExceptionalResponse<List<MappingRecord>> missing = mappings.findByEntryId("no-such-entry");
+        assertTrue(missing.wasNoError());
+        assertTrue(missing.response().isEmpty());
+    }
+
+    /**
+     * Appends prompt replies and reads them back through the port,
+     * including an empty result for a missing id (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void promptRepliesAppendFindAllAndFindById() {
+        final PromptReply snooze = new PromptReply(
+                "reply-1", ReplyKind.SNOOZE_15, T0, ZONE);
+        final PromptReply meeting = new PromptReply(
+                "reply-2", ReplyKind.IN_A_MEETING, T0.plusSeconds(60), ZONE);
+
+        final ExceptionalResponse<PromptReply> appended = replies.append(snooze);
+        assertTrue(appended.wasNoError());
+        assertEquals(snooze, appended.response());
+
+        assertTrue(replies.append(meeting).wasNoError());
+
+        final ExceptionalResponse<List<PromptReply>> all = replies.findAll();
+        assertTrue(all.wasNoError());
+        assertEquals(Set.of(snooze, meeting), Set.copyOf(all.response()));
+
+        final ExceptionalResponse<List<PromptReply>> byId = replies.findById("reply-1");
+        assertTrue(byId.wasNoError());
+        assertEquals(List.of(snooze), byId.response());
+
+        final ExceptionalResponse<List<PromptReply>> missing = replies.findById("no-such-id");
         assertTrue(missing.wasNoError());
         assertTrue(missing.response().isEmpty());
     }

@@ -21,7 +21,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
   - AC: Stores timestamp, presence window, elapsed derived from that window (never a user-supplied wall-clock estimate), notes, and sub-task split; accepts entries with no sub-task mapping; correction of an entry appends a new entry referencing the original id (FR-3, FR-6, FR-11, FR-14); tests cover split entries and correction append.
 - [x] 7. Scheduler and prompt policy (`GET /state`)
   - AC: Returns policy (`ask` / `quiet` / away-recovery) plus open SP sub-tasks; cadence counts 45 minutes of *active presence* since the last check-in (not wall clock); weekends skipped; outside working hours the service never prompts on a schedule (policy only `quiet` or active-machine prompts); documented poll interval and backoff for when the service is down; tests for each policy outcome and working-hours boundary.
-- [ ] 8. Away-recovery flow (FR-2)
+- [x] 8. Away-recovery flow (FR-2)
   - AC: After away > 30 minutes, policy switches to a recovery question covering the away window; a due prompt is held until a configurable input lull (seconds without typing); contract supports one-tap "snooze 15" and "in a meeting" replies; tests cover transition into/out of away and lull holding.
 - [ ] 9. Ollama prompt phrasing and reply parsing
   - AC: Prompt phrasing and reply parsing call Ollama with a short timeout; unreachable or slow Ollama falls back to canned prompts and raw-text storage with `parsed: false` — entries are never dropped and are accepted while Ollama is down (FR-4, FR-5); tests stub Ollama down/degraded/slow.

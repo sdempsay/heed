@@ -47,6 +47,7 @@ public class StateEndpointTest {
     private AetherPresenceEventStore events;
     private AetherCheckInEntryStore entries;
     private AetherMappingRecordStore mappings;
+    private AetherPromptReplyStore replies;
     private HttpAdapter adapter;
 
     /**
@@ -60,6 +61,7 @@ public class StateEndpointTest {
         events = new AetherPresenceEventStore(new InMemoryAetherResourceStore<>());
         entries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
         mappings = new AetherMappingRecordStore(new InMemoryAetherResourceStore<>());
+        replies = new AetherPromptReplyStore(new InMemoryAetherResourceStore<>());
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
                 InetAddress.getLoopbackAddress(),
                 0,
@@ -67,14 +69,16 @@ public class StateEndpointTest {
                 HeedConfig.DEFAULT_OLLAMA_URL,
                 "test-api-key",
                 HeedConfig.DEFAULT_IDLE_THRESHOLD,
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                HeedConfig.DEFAULT_INPUT_LULL));
         assertTrue(started.wasNoError());
         adapter = started.response();
         adapter.createContext("/state", new StateEndpoint(
                 events,
                 entries,
                 mappings,
-                new Scheduler(WorkingHours.defaults()),
+                replies,
+                new Scheduler(WorkingHours.defaults(), HeedConfig.DEFAULT_INPUT_LULL),
                 Clock.fixed(Instant.parse("2026-12-07T22:45:00Z"), ZoneOffset.UTC)));
     }
 
@@ -145,6 +149,48 @@ public class StateEndpointTest {
         assertEquals(401, get(null).statusCode());
         assertEquals(401, get("wrong-key").statusCode());
         assertEquals(200, get("test-api-key").statusCode());
+    }
+
+    /**
+     * When the policy is away-recovery, the response carries the away
+     * window the recovery question covers (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void returnsAwayWindowWhenAwayRecovery() throws Exception {
+        // Locked at 21:00Z, active return at 21:35Z: a 35-minute away
+        // gap with no covering check-in, so recovery is due.
+        appendEvent(PresenceEventType.LOCKED, "evt-locked", "2026-12-07T21:00:00Z");
+        appendEvent(PresenceEventType.ACTIVE, "evt-return", "2026-12-07T21:35:00Z");
+
+        final HttpResponse<String> response = get("test-api-key");
+        assertEquals(200, response.statusCode());
+
+        final JsonNode body = MAPPER.readTree(response.body());
+        assertEquals("away-recovery", body.get("policy").asText());
+        final JsonNode awayWindow = body.get("awayWindow");
+        assertEquals("2026-12-07T21:00:00Z", awayWindow.get("start").asText());
+        assertEquals("2026-12-07T21:35:00Z", awayWindow.get("end").asText());
+    }
+
+    /**
+     * The away-window field is omitted when the policy is not
+     * away-recovery (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void omitsAwayWindowWhenNotAwayRecovery() throws Exception {
+        appendEvent(PresenceEventType.ACTIVE, "evt-1", "2026-12-07T21:00:00Z");
+
+        final HttpResponse<String> response = get("test-api-key");
+        assertEquals(200, response.statusCode());
+
+        final JsonNode body = MAPPER.readTree(response.body());
+        assertEquals("ask", body.get("policy").asText());
+        assertTrue(body.has("subTasks"));
+        assertEquals(false, body.has("awayWindow"));
     }
 
     private void appendEvent(final PresenceEventType type, final String id,

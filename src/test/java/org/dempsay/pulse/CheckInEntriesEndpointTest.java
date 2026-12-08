@@ -57,7 +57,8 @@ public class CheckInEntriesEndpointTest {
                 HeedConfig.DEFAULT_OLLAMA_URL,
                 "test-api-key",
                 HeedConfig.DEFAULT_IDLE_THRESHOLD,
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                HeedConfig.DEFAULT_INPUT_LULL));
         assertTrue(started.wasNoError());
         adapter = started.response();
         adapter.createContext("/entries", new CheckInEntriesEndpoint(store,
@@ -326,7 +327,8 @@ public class CheckInEntriesEndpointTest {
                 HeedConfig.DEFAULT_OLLAMA_URL,
                 "test-api-key",
                 HeedConfig.DEFAULT_IDLE_THRESHOLD,
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                HeedConfig.DEFAULT_INPUT_LULL));
         assertTrue(started.wasNoError());
         final HttpAdapter skewedAdapter = started.response();
         skewedAdapter.createContext("/entries", new CheckInEntriesEndpoint(skewedStore,

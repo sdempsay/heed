@@ -11,22 +11,31 @@ import java.util.Optional;
 
 /**
  * Prompt scheduler (PRD 5.2, FR-1, FR-2, FR-8, FR-9): decides the
- * prompt policy from observed presence events and check-in entries.
+ * prompt policy from observed presence events, check-in entries, and
+ * one-tap replies.
  *
  * <p>Pure computation: the caller supplies the current instant, the
- * observed events, and the recorded entries; the service owns all
- * working-hours math. Policies evaluate in this order:
+ * observed events, the recorded entries, and the posted replies; the
+ * service owns all working-hours math. Policies evaluate in this order:
  *
  * <ol>
  *   <li>No observed events, or the machine is currently idle or locked:
  *   {@code quiet}. A locked machine cannot be prompted, and an idle
  *   event already means idle beyond the configured threshold (FR-1),
  *   which suppresses prompts.</li>
+ *   <li>Snooze: a {@code snooze-15} reply at or before the current
+ *   instant suppresses all prompts — including away-recovery — for 15
+ *   minutes (FR-2).</li>
  *   <li>Return from away: an {@code active} or {@code woke} event
  *   following a {@code locked} gap of more than {@link #AWAY_THRESHOLD},
  *   not yet covered by a check-in entry, yields {@code away-recovery}
- *   (FR-2). This is an active-machine prompt, so it applies at any hour,
- *   including weekends and outside working hours (FR-9).</li>
+ *   with the away window (FR-2). This is an active-machine prompt, so it
+ *   applies at any hour, including weekends and outside working hours
+ *   (FR-9).</li>
+ *   <li>In a meeting: an {@code in-a-meeting} reply at or before the
+ *   current instant holds scheduled check-in prompts until a check-in
+ *   entry is posted at or after the reply (FR-2). Away-recovery is not
+ *   held — it is the highest-value prompt.</li>
  *   <li>Outside the configured working-hours window — weekends skipped:
  *   {@code quiet}. The service never prompts on a schedule outside
  *   working hours (FR-8, FR-9). The window start is inclusive and the
@@ -37,6 +46,11 @@ import java.util.Optional;
  *   otherwise {@code quiet}. Before the first check-in, cadence counts
  *   from the first observed event.</li>
  * </ol>
+ *
+ * <p>A due {@code ask} or {@code away-recovery} prompt is held while the
+ * machine is still being typed on: if the latest observed event is within
+ * {@link #inputLull} of the current instant, the policy is {@code quiet}
+ * so the prompt does not land mid-sentence (FR-2).
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -49,20 +63,33 @@ public final class Scheduler {
     /** Away gap beyond which a return triggers the recovery question. */
     public static final Duration AWAY_THRESHOLD = Duration.ofMinutes(30);
 
+    /** Prompts suppressed for this long after a snooze-15 reply (FR-2). */
+    public static final Duration SNOOZE = Duration.ofMinutes(15);
+
     private final WorkingHours workingHours;
+    private final Duration inputLull;
 
     /**
-     * Creates a scheduler for the given working-hours window.
+     * Creates a scheduler for the given working-hours window and input
+     * lull.
      *
      * @param workingHours window gating scheduled prompts
+     * @param inputLull quiet time without typing after which a due prompt
+     *     is released; must not be negative
      * @since 1.0.0
      */
-    public Scheduler(final WorkingHours workingHours) {
+    public Scheduler(final WorkingHours workingHours, final Duration inputLull) {
         this.workingHours = Objects.requireNonNull(workingHours, "workingHours");
+        Objects.requireNonNull(inputLull, "inputLull");
+        if (inputLull.isNegative()) {
+            throw new IllegalArgumentException("inputLull must not be negative");
+        }
+        this.inputLull = inputLull;
     }
 
     /**
-     * Decides the prompt policy at the given instant.
+     * Decides the prompt policy at the given instant, ignoring one-tap
+     * replies.
      *
      * @param studioNow current instant on the Studio clock
      * @param events observed presence events; may be empty
@@ -73,11 +100,30 @@ public final class Scheduler {
     public PromptPolicy policy(final Instant studioNow,
             final List<PresenceEvent> events,
             final List<CheckInEntry> entries) {
+        return decision(studioNow, events, entries, List.of()).policy();
+    }
+
+    /**
+     * Decides the full prompt decision at the given instant.
+     *
+     * @param studioNow current instant on the Studio clock
+     * @param events observed presence events; may be empty
+     * @param entries recorded check-in entries; may be empty
+     * @param replies one-tap replies posted by the agent; may be empty
+     * @return the decision for this instant, carrying the away window
+     *     when the policy is away-recovery
+     * @since 1.0.0
+     */
+    public Decision decision(final Instant studioNow,
+            final List<PresenceEvent> events,
+            final List<CheckInEntry> entries,
+            final List<PromptReply> replies) {
         Objects.requireNonNull(studioNow, "studioNow");
         Objects.requireNonNull(events, "events");
         Objects.requireNonNull(entries, "entries");
+        Objects.requireNonNull(replies, "replies");
         if (events.isEmpty()) {
-            return PromptPolicy.QUIET;
+            return quiet();
         }
         final List<PresenceEvent> ordered = events.stream()
                 .sorted(Comparator.comparing(PresenceEvent::timestamp))
@@ -85,18 +131,34 @@ public final class Scheduler {
         final PresenceEvent latest = ordered.get(ordered.size() - 1);
         if (latest.type() == PresenceEventType.IDLE
                 || latest.type() == PresenceEventType.LOCKED) {
-            return PromptPolicy.QUIET;
+            return quiet();
         }
-        if (awayRecoveryDue(ordered, entries)) {
-            return PromptPolicy.AWAY_RECOVERY;
+        if (snoozed(studioNow, replies)) {
+            return quiet();
+        }
+        final Optional<PresenceWindow> away = awayWindow(ordered, entries);
+        if (away.isPresent()) {
+            return lullHeld(latest, studioNow)
+                    ? quiet()
+                    : new Decision(PromptPolicy.AWAY_RECOVERY, away.get());
+        }
+        if (inMeeting(entries, replies, studioNow)) {
+            return quiet();
         }
         if (!withinWorkingHours(studioNow)) {
-            return PromptPolicy.QUIET;
+            return quiet();
         }
         final Instant since = lastCheckIn(entries)
                 .orElseGet(() -> ordered.get(0).timestamp());
         final Duration active = activePresence(ordered, since, studioNow);
-        return active.compareTo(CADENCE) >= 0 ? PromptPolicy.ASK : PromptPolicy.QUIET;
+        if (active.compareTo(CADENCE) < 0) {
+            return quiet();
+        }
+        return lullHeld(latest, studioNow) ? quiet() : new Decision(PromptPolicy.ASK, null);
+    }
+
+    private static Decision quiet() {
+        return new Decision(PromptPolicy.QUIET, null);
     }
 
     private static Optional<Instant> lastCheckIn(final List<CheckInEntry> entries) {
@@ -105,7 +167,7 @@ public final class Scheduler {
                 .max(Instant::compareTo);
     }
 
-    private static boolean awayRecoveryDue(final List<PresenceEvent> ordered,
+    private static Optional<PresenceWindow> awayWindow(final List<PresenceEvent> ordered,
             final List<CheckInEntry> entries) {
         PresenceEvent lastLocked = null;
         for (final PresenceEvent event : ordered) {
@@ -114,7 +176,7 @@ public final class Scheduler {
             }
         }
         if (Objects.isNull(lastLocked)) {
-            return false;
+            return Optional.empty();
         }
         PresenceEvent returned = null;
         for (final PresenceEvent event : ordered) {
@@ -127,12 +189,35 @@ public final class Scheduler {
         }
         if (Objects.isNull(returned) || Duration.between(lastLocked.timestamp(),
                 returned.timestamp()).compareTo(AWAY_THRESHOLD) <= 0) {
-            return false;
+            return Optional.empty();
         }
         // A check-in at or after the return covers the away window.
         final Instant returnAt = returned.timestamp();
-        return entries.stream()
-                .noneMatch(entry -> !entry.timestamp().isBefore(returnAt));
+        final boolean covered = entries.stream()
+                .anyMatch(entry -> !entry.timestamp().isBefore(returnAt));
+        return covered
+                ? Optional.empty()
+                : Optional.of(new PresenceWindow(lastLocked.timestamp(), returnAt));
+    }
+
+    private static boolean snoozed(final Instant studioNow, final List<PromptReply> replies) {
+        return replies.stream()
+                .filter(reply -> reply.kind() == ReplyKind.SNOOZE_15)
+                .filter(reply -> !reply.timestamp().isAfter(studioNow))
+                .anyMatch(reply -> studioNow.isBefore(reply.timestamp().plus(SNOOZE)));
+    }
+
+    private static boolean inMeeting(final List<CheckInEntry> entries,
+            final List<PromptReply> replies, final Instant studioNow) {
+        return replies.stream()
+                .filter(reply -> reply.kind() == ReplyKind.IN_A_MEETING)
+                .filter(reply -> !reply.timestamp().isAfter(studioNow))
+                .anyMatch(reply -> entries.stream()
+                        .noneMatch(entry -> !entry.timestamp().isBefore(reply.timestamp())));
+    }
+
+    private boolean lullHeld(final PresenceEvent latest, final Instant studioNow) {
+        return Duration.between(latest.timestamp(), studioNow).compareTo(inputLull) < 0;
     }
 
     private boolean withinWorkingHours(final Instant studioNow) {

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
@@ -21,11 +22,15 @@ import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
  * SP sub-tasks (PRD 5.2, 5.3).
  *
  * <p>The policy is decided by the {@link Scheduler} from the observed
- * events and check-in entries. The agent polls this endpoint every
- * {@link #POLL_INTERVAL}; while the service is unreachable it backs off
- * from {@link #BACKOFF_START}, doubling after each failed poll up to
- * {@link #BACKOFF_MAX}, and resumes the poll interval once the service
- * answers again.
+ * events, check-in entries, and one-tap replies. The agent polls this
+ * endpoint every {@link #POLL_INTERVAL}; while the service is
+ * unreachable it backs off from {@link #BACKOFF_START}, doubling after
+ * each failed poll up to {@link #BACKOFF_MAX}, and resumes the poll
+ * interval once the service answers again.
+ *
+ * <p>When the policy is away-recovery, the response also carries the
+ * away window the recovery question covers (FR-2); the field is omitted
+ * otherwise.
  *
  * <p>Open sub-tasks are those the service knows about: mapping records
  * snapshot the sub-task id and title at mapping time (FR-7), so the list
@@ -51,6 +56,7 @@ public final class StateEndpoint implements HttpHandler {
     private final PresenceEventStore events;
     private final CheckInEntryStore entries;
     private final MappingRecordStore mappings;
+    private final PromptReplyStore replies;
     private final Scheduler scheduler;
     private final Clock clock;
 
@@ -60,6 +66,7 @@ public final class StateEndpoint implements HttpHandler {
      * @param events presence-event store to read through
      * @param entries check-in entry store to read through
      * @param mappings mapping-record store to read through
+     * @param replies one-tap reply store to read through
      * @param scheduler policy scheduler deciding the prompt policy
      * @param clock clock supplying the current instant
      * @since 1.0.0
@@ -67,11 +74,13 @@ public final class StateEndpoint implements HttpHandler {
     public StateEndpoint(final PresenceEventStore events,
             final CheckInEntryStore entries,
             final MappingRecordStore mappings,
+            final PromptReplyStore replies,
             final Scheduler scheduler,
             final Clock clock) {
         this.events = Objects.requireNonNull(events, "events");
         this.entries = Objects.requireNonNull(entries, "entries");
         this.mappings = Objects.requireNonNull(mappings, "mappings");
+        this.replies = Objects.requireNonNull(replies, "replies");
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
@@ -93,8 +102,14 @@ public final class StateEndpoint implements HttpHandler {
             send(exchange, 500);
             return;
         }
+        final ExceptionalResponse<List<PromptReply>> replied = replies.findAll();
+        if (replied.wasError()) {
+            send(exchange, 500);
+            return;
+        }
         final ExceptionalResponse<byte[]> rendered = render(
-                scheduler.policy(clock.instant(), observed.response(), recorded.response()),
+                scheduler.decision(clock.instant(), observed.response(),
+                        recorded.response(), replied.response()),
                 mapped.response());
         if (rendered.wasError()) {
             send(exchange, 500);
@@ -103,10 +118,18 @@ public final class StateEndpoint implements HttpHandler {
         send(exchange, 200, rendered.response());
     }
 
-    private static ExceptionalResponse<byte[]> render(final PromptPolicy policy,
+    private static ExceptionalResponse<byte[]> render(final Decision decision,
             final List<MappingRecord> records) {
         return ExceptionalSupplier.of(() -> MAPPER.writeValueAsBytes(
-                new StateWire(policy.wire(), openSubTasks(records)))).execute();
+                new StateWire(decision.policy().wire(), awayWindow(decision),
+                        openSubTasks(records)))).execute();
+    }
+
+    private static AwayWindowWire awayWindow(final Decision decision) {
+        final PresenceWindow window = decision.awayWindow();
+        return Objects.isNull(window)
+                ? null
+                : new AwayWindowWire(window.start().toString(), window.end().toString());
     }
 
     private static List<SubTaskWire> openSubTasks(final List<MappingRecord> records) {
@@ -138,8 +161,13 @@ public final class StateEndpoint implements HttpHandler {
     }
 
     // Wire shape of the state response; component order is the JSON
-    // field order.
-    record StateWire(String policy, List<SubTaskWire> subTasks) {
+    // field order. The away window is omitted unless the policy is
+    // away-recovery (FR-2).
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record StateWire(String policy, AwayWindowWire awayWindow, List<SubTaskWire> subTasks) {
+    }
+
+    record AwayWindowWire(String start, String end) {
     }
 
     record SubTaskWire(String id, String title) {

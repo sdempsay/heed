@@ -52,7 +52,8 @@ public class PresenceEventsEndpointTest {
                 HeedConfig.DEFAULT_OLLAMA_URL,
                 "test-api-key",
                 HeedConfig.DEFAULT_IDLE_THRESHOLD,
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                HeedConfig.DEFAULT_INPUT_LULL));
         assertTrue(started.wasNoError());
         adapter = started.response();
         adapter.createContext("/events", new PresenceEventsEndpoint(store,
@@ -198,7 +199,8 @@ public class PresenceEventsEndpointTest {
                 HeedConfig.DEFAULT_OLLAMA_URL,
                 "test-api-key",
                 HeedConfig.DEFAULT_IDLE_THRESHOLD,
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                HeedConfig.DEFAULT_INPUT_LULL));
         assertTrue(started.wasNoError());
         final HttpAdapter skewedAdapter = started.response();
         skewedAdapter.createContext("/events", new PresenceEventsEndpoint(skewedStore,

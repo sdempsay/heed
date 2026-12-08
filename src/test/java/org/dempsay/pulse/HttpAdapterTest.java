@@ -37,7 +37,8 @@ public class HttpAdapterTest {
                 HeedConfig.DEFAULT_OLLAMA_URL,
                 "test-api-key",
                 HeedConfig.DEFAULT_IDLE_THRESHOLD,
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW);
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                HeedConfig.DEFAULT_INPUT_LULL);
 
         final ExceptionalResponse<HttpAdapter> response = HttpAdapter.start(config);
         assertTrue(response.wasNoError());
@@ -63,7 +64,8 @@ public class HttpAdapterTest {
                 HeedConfig.DEFAULT_OLLAMA_URL,
                 "test-api-key",
                 HeedConfig.DEFAULT_IDLE_THRESHOLD,
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                HeedConfig.DEFAULT_INPUT_LULL));
     }
 
     @Test
@@ -75,7 +77,21 @@ public class HttpAdapterTest {
                 HeedConfig.DEFAULT_OLLAMA_URL,
                 "test-api-key",
                 HeedConfig.DEFAULT_IDLE_THRESHOLD,
-                Duration.ofMinutes(-1)));
+                Duration.ofMinutes(-1),
+                HeedConfig.DEFAULT_INPUT_LULL));
+    }
+
+    @Test
+    public void rejectsNegativeInputLull() throws Exception {
+        assertThrows(IllegalArgumentException.class, () -> new HeedConfig(
+                InetAddress.getLoopbackAddress(),
+                8080,
+                WorkingHours.defaults(),
+                HeedConfig.DEFAULT_OLLAMA_URL,
+                "test-api-key",
+                HeedConfig.DEFAULT_IDLE_THRESHOLD,
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                Duration.ofSeconds(-1)));
     }
 
     @Test
@@ -117,7 +133,8 @@ public class HttpAdapterTest {
                 HeedConfig.DEFAULT_OLLAMA_URL,
                 "test-api-key",
                 HeedConfig.DEFAULT_IDLE_THRESHOLD,
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                HeedConfig.DEFAULT_INPUT_LULL));
         assertTrue(response.wasNoError());
         final HttpAdapter adapter = response.response();
         adapter.createContext("/ping", (final HttpExchange exchange) -> {

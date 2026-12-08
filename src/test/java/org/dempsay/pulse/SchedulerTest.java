@@ -1,6 +1,7 @@
 package org.dempsay.pulse;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 import java.time.Instant;
 import java.time.ZoneId;
@@ -9,8 +10,9 @@ import java.util.List;
 import org.junit.Test;
 
 /**
- * Tests for {@link Scheduler}: every policy outcome and the working-hours
- * boundaries (TODO item 7, FR-1, FR-2, FR-8, FR-9).
+ * Tests for {@link Scheduler}: every policy outcome, the working-hours
+ * boundaries, and the away-recovery flow (TODO items 7–8, FR-1, FR-2,
+ * FR-8, FR-9).
  *
  * <p>All instants are 2026-12-07 (Monday) or 2026-12-11/12 (Friday or
  * Saturday) in {@code America/Chicago}, which is UTC-6 in December:
@@ -23,7 +25,8 @@ public class SchedulerTest {
 
     private static final ZoneId ZONE = ZoneId.of("America/Chicago");
 
-    private final Scheduler scheduler = new Scheduler(WorkingHours.defaults());
+    private final Scheduler scheduler = new Scheduler(
+            WorkingHours.defaults(), HeedConfig.DEFAULT_INPUT_LULL);
 
     /**
      * With no observed events there is nothing to decide from: quiet.
@@ -285,6 +288,179 @@ public class SchedulerTest {
                 List.of()));
     }
 
+    /**
+     * The decision carries the away window when recovery is due (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void decisionCarriesAwayWindow() {
+        final Decision decision = scheduler.decision(
+                Instant.parse("2026-12-07T18:35:00Z"),
+                List.of(event(PresenceEventType.LOCKED, "2026-12-07T18:00:00Z"),
+                        event(PresenceEventType.ACTIVE, "2026-12-07T18:31:00Z")),
+                List.of(),
+                List.of());
+        assertEquals(PromptPolicy.AWAY_RECOVERY, decision.policy());
+        assertEquals(Instant.parse("2026-12-07T18:00:00Z"),
+                decision.awayWindow().start());
+        assertEquals(Instant.parse("2026-12-07T18:31:00Z"),
+                decision.awayWindow().end());
+    }
+
+    /**
+     * The away window is null unless the policy is away-recovery (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void decisionCarriesNoAwayWindowOtherwise() {
+        final Decision decision = scheduler.decision(
+                Instant.parse("2026-12-07T18:45:00Z"),
+                List.of(event(PresenceEventType.ACTIVE, "2026-12-07T18:00:00Z")),
+                List.of(),
+                List.of());
+        assertEquals(PromptPolicy.ASK, decision.policy());
+        assertNull(decision.awayWindow());
+    }
+
+    /**
+     * A due prompt is held while the machine is still being typed on:
+     * the latest event is within the input lull of the current instant
+     * (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void holdsDuePromptDuringInputLull() {
+        final List<PresenceEvent> events = List.of(
+                event(PresenceEventType.ACTIVE, "2026-12-07T17:00:00Z"),
+                event(PresenceEventType.ACTIVE, "2026-12-07T18:44:56Z"));
+        // Four seconds of typing at the current instant: held.
+        assertEquals(PromptPolicy.QUIET, scheduler.policy(
+                Instant.parse("2026-12-07T18:45:00Z"), events, List.of()));
+    }
+
+    /**
+     * The hold releases once the input lull has passed without typing
+     * (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void releasesDuePromptAfterInputLull() {
+        final List<PresenceEvent> events = List.of(
+                event(PresenceEventType.ACTIVE, "2026-12-07T17:00:00Z"),
+                event(PresenceEventType.ACTIVE, "2026-12-07T18:44:55Z"));
+        // Exactly the lull since the last keystroke: released.
+        assertEquals(PromptPolicy.ASK, scheduler.policy(
+                Instant.parse("2026-12-07T18:45:00Z"), events, List.of()));
+    }
+
+    /**
+     * The away-recovery prompt is held during the input lull too, and
+     * released once the lull passes (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void holdsAwayRecoveryDuringInputLull() {
+        final List<PresenceEvent> events = List.of(
+                event(PresenceEventType.LOCKED, "2026-12-07T18:00:00Z"),
+                event(PresenceEventType.ACTIVE, "2026-12-07T18:31:00Z"));
+        assertEquals(PromptPolicy.QUIET, scheduler.policy(
+                Instant.parse("2026-12-07T18:31:03Z"), events, List.of()));
+        assertEquals(PromptPolicy.AWAY_RECOVERY, scheduler.policy(
+                Instant.parse("2026-12-07T18:31:06Z"), events, List.of()));
+    }
+
+    /**
+     * A snooze-15 reply suppresses all prompts for 15 minutes (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void snoozeSuppressesAllPrompts() {
+        final List<PresenceEvent> events = List.of(
+                event(PresenceEventType.ACTIVE, "2026-12-07T18:00:00Z"));
+        final List<PromptReply> replies = List.of(
+                reply(ReplyKind.SNOOZE_15, "2026-12-07T18:40:00Z"));
+        // Ten minutes into the snooze: quiet.
+        assertEquals(PromptPolicy.QUIET, scheduler.decision(
+                Instant.parse("2026-12-07T18:50:00Z"), events, List.of(), replies).policy());
+        // Fifteen minutes after the reply: the snooze has expired.
+        assertEquals(PromptPolicy.ASK, scheduler.decision(
+                Instant.parse("2026-12-07T18:55:00Z"), events, List.of(), replies).policy());
+    }
+
+    /**
+     * A snooze-15 reply suppresses away-recovery too (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void snoozeSuppressesAwayRecovery() {
+        assertEquals(PromptPolicy.QUIET, scheduler.decision(
+                Instant.parse("2026-12-07T18:40:00Z"),
+                List.of(event(PresenceEventType.LOCKED, "2026-12-07T18:00:00Z"),
+                        event(PresenceEventType.ACTIVE, "2026-12-07T18:31:00Z")),
+                List.of(),
+                List.of(reply(ReplyKind.SNOOZE_15, "2026-12-07T18:32:00Z"))).policy());
+    }
+
+    /**
+     * An in-a-meeting reply holds scheduled check-in prompts until a
+     * check-in entry is posted at or after the reply (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void meetingHoldsAskUntilCheckIn() {
+        final List<PresenceEvent> events = List.of(
+                event(PresenceEventType.ACTIVE, "2026-12-07T17:00:00Z"));
+        final List<PromptReply> replies = List.of(
+                reply(ReplyKind.IN_A_MEETING, "2026-12-07T18:00:00Z"));
+        // Cadence met, but the meeting hold applies: quiet.
+        assertEquals(PromptPolicy.QUIET, scheduler.decision(
+                Instant.parse("2026-12-07T18:45:00Z"), events, List.of(), replies).policy());
+        // A check-in at or after the reply releases the hold.
+        assertEquals(PromptPolicy.ASK, scheduler.decision(
+                Instant.parse("2026-12-07T18:45:00Z"), events,
+                List.of(entry("2026-12-07T18:00:00Z")), replies).policy());
+    }
+
+    /**
+     * The meeting hold does not suppress away-recovery — the recovery
+     * question is the highest-value prompt (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void meetingDoesNotHoldAwayRecovery() {
+        assertEquals(PromptPolicy.AWAY_RECOVERY, scheduler.decision(
+                Instant.parse("2026-12-07T18:35:00Z"),
+                List.of(event(PresenceEventType.LOCKED, "2026-12-07T18:00:00Z"),
+                        event(PresenceEventType.ACTIVE, "2026-12-07T18:31:00Z")),
+                List.of(),
+                List.of(reply(ReplyKind.IN_A_MEETING, "2026-12-07T18:32:00Z"))).policy());
+    }
+
+    /**
+     * Replies dated after the current instant are ignored until the
+     * clock reaches them (FR-2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void ignoresRepliesDatedAfterStudioNow() {
+        // A snooze reply dated in the future does not suppress yet.
+        assertEquals(PromptPolicy.ASK, scheduler.decision(
+                Instant.parse("2026-12-07T18:50:00Z"),
+                List.of(event(PresenceEventType.ACTIVE, "2026-12-07T18:00:00Z")),
+                List.of(),
+                List.of(reply(ReplyKind.SNOOZE_15, "2026-12-07T19:00:00Z"))).policy());
+    }
+
     private static PresenceEvent event(final PresenceEventType type, final String timestamp) {
         return new PresenceEvent(type + "@" + timestamp, type, Instant.parse(timestamp), ZONE);
     }
@@ -292,5 +468,10 @@ public class SchedulerTest {
     private static CheckInEntry entry(final String timestamp) {
         final Instant at = Instant.parse(timestamp);
         return new CheckInEntry("entry@" + timestamp, at, ZONE, "", at, at, List.of(), null);
+    }
+
+    private static PromptReply reply(final ReplyKind kind, final String timestamp) {
+        return new PromptReply("reply@" + kind + "@" + timestamp, kind,
+                Instant.parse(timestamp), ZONE);
     }
 }
