@@ -3,6 +3,37 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-08 — TODO item 10: re-parse sweep (FR-4, FR-6)
+
+- Added `StructuredRecord` (entryId, structured JSON text, parsedAt): an
+  append-only record of one re-parsed entry, keyed by the entry id so an
+  entry is structured at most once. The sweep never edits the originals —
+  the FR-6 pattern applied to re-parse results.
+- Added `StructuredRecordStore` port (`append`, `findAll` only — no
+  update/delete path exists by design) and `AetherStructuredRecordStore`
+  mirroring the other Aether adapters.
+- Added `ReparseSweep`: finds entries stored `parsed: false` without a
+  structured record, re-attempts `OllamaClient.parseReply`, and appends a
+  `StructuredRecord` on success. Per-entry parse/append failures never
+  abort the sweep — the entry stays raw for the next sweep, nothing is
+  discarded. Repeated sweeps are idempotent: an entry with a structured
+  record is skipped even though the original stays `parsed: false`
+  forever. Returns the count structured by the sweep.
+- Trigger decision (recorded in PRD-update.md): the PRD trigger is "once
+  Ollama is back" and the `Scheduler` is pure computation by design, so
+  the sweep lands as a standalone component with a `sweep()` method;
+  wiring the recovery trigger into the job loop is item 11+. No new HTTP
+  endpoint — the PRD 5.3 contract is unchanged.
+- Tests: new `ReparseSweepTest` (5 cases against the in-memory Aether
+  store + `StubOllama`: healthy sweep appends a structured record
+  referencing the original and leaves the original untouched; parsed
+  entries skipped; still-failing entry stays raw; still-failing entry
+  retried and structured by a later sweep after recovery; second sweep
+  idempotent). All 87 tests green (`mvn -q verify`).
+- Checked off TODO item 10; committing only this item's files
+  (StructuredRecord, StructuredRecordStore, AetherStructuredRecordStore,
+  ReparseSweep, ReparseSweepTest, TODO.md, ACTIONS.md, PRD-update.md).
+
 ## 2026-12-08 — TODO item 9: Ollama prompt phrasing and reply parsing (FR-4, FR-5)
 
 - New `OllamaClient`: POSTs `{ollamaUrl}/api/chat` (non-streaming) with a

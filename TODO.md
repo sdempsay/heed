@@ -25,7 +25,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
   - AC: After away > 30 minutes, policy switches to a recovery question covering the away window; a due prompt is held until a configurable input lull (seconds without typing); contract supports one-tap "snooze 15" and "in a meeting" replies; tests cover transition into/out of away and lull holding.
 - [x] 9. Ollama prompt phrasing and reply parsing
   - AC: Prompt phrasing and reply parsing call Ollama with a short timeout; unreachable or slow Ollama falls back to canned prompts and raw-text storage with `parsed: false` — entries are never dropped and are accepted while Ollama is down (FR-4, FR-5); tests stub Ollama down/degraded/slow.
-- [ ] 10. Re-parse sweep
+- [x] 10. Re-parse sweep
   - AC: On Ollama recovery, a sweep re-parses entries flagged `parsed: false` into structured records without altering the append-only originals; sweep is test-covered with a memory store.
 - [ ] 11. Daily summarization and sub-task mapping (FR-11)
   - AC: Job triggers on the first active event of the day and catches up for missed days; maps the previous day's entries to SP sub-tasks; mapping records are separate append-only records that snapshot sub-task id and title at mapping time; unmatched work is batched into exactly one no-carrier post per day; tests cover catch-up and snapshot immutability.

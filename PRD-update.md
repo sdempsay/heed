@@ -3,6 +3,31 @@
 Requirements learned during implementation that are not (yet) reflected in
 PRD.md. Folded back into the PRD at the next revision.
 
+## 2026-12-08 — TODO item 10: re-parse sweep mechanics (FR-4, FR-6)
+
+The PRD says a re-parse sweep structures previously unparsed entries but
+leaves the storage and trigger open. Implementation picked the following
+interpretations (assumptions stated for review):
+
+- Structured records live in a new append-only store: `StructuredRecord`
+  (entryId, structured JSON text, parsedAt) behind `StructuredRecordStore`,
+  keyed by the entry id so an entry is structured at most once. The
+  append-only originals are never altered — the FR-6 pattern applied to
+  re-parse results, answering item 9's open question.
+- The sweep skips entries that already have a structured record, so
+  repeated sweeps are idempotent even though the original keeps
+  `parsed: false` forever. Entries stored `parsed: true` are not re-parsed:
+  item 9 kept only the flag and discarded the parse result, and the sweep
+  AC targets `parsed: false` entries only.
+- A still-failing entry is never discarded: it stays raw and is retried on
+  a later sweep. Per-entry parse/append failures never abort the sweep.
+- Trigger: the PRD trigger is "once Ollama is back" and the `Scheduler` is
+  pure computation by design, so item 10 lands `ReparseSweep` as a
+  standalone component whose `sweep()` returns the count structured.
+  Wiring the recovery trigger (health detection or the job loop) belongs
+  to item 11+; no new HTTP endpoint is added and the PRD 5.3 contract is
+  unchanged.
+
 ## 2026-12-08 — TODO item 9: Ollama phrasing and parsing semantics (FR-4, FR-5)
 
 The PRD says replies are parsed into structured records and unparsed entries
