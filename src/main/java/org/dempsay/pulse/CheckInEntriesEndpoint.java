@@ -20,22 +20,29 @@ import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
  * Handles {@code POST /entries}: a check-in record posted by the agent
  * (PRD 5.3).
  *
- * <p>Elapsed time is never taken from the wire: it derives from the
- * presence window the entry covers (FR-3), and an unknown elapsed field
- * fails parsing. Entries may carry no sub-task mapping (FR-11); a posted
- * {@code correctsId} appends a correction referencing the original entry
- * instead of editing it (FR-6). Ids the store has already seen are
- * dropped silently, so offline retries never double-count (FR-12).
+ * <p>The presence window is never taken from the wire (PRD 5.3,
+ * 2026-12-08): the service derives it from the presence events it has
+ * stored (FR-3), and an agent-reported window bound or an elapsed field
+ * is an unknown wire field that fails parsing. A plain entry's window
+ * spans the stored events after the latest window end any stored entry
+ * covers, up to the entry's own timestamp; with no such events the
+ * entry is rejected with 400, so the agent flushes events before
+ * checking in. A posted {@code correctsId} appends a correction
+ * referencing the original entry (FR-6) and reuses the original's
+ * already-derived window; an unknown correction target is rejected. Ids
+ * the store has already seen are dropped silently, so offline retries
+ * never double-count (FR-12).
  *
  * <p>Notes are parsed by Ollama with a short timeout; a down, slow, or
- * degraded model never drops the entry — the raw text is stored with
+ * degraded model never drops the entry: the raw text is stored with
  * {@code parsed} false for the re-parse sweep (FR-4, FR-5).
  *
  * <p>Agent and Studio clocks are independent, so the endpoint applies a
- * clock-skew guard (PRD 5.3): an entry whose timestamp or window end is
- * later than {@code studioNow + maxClockSkew} means the agent clock has
- * run ahead, and the entry is rejected with 400 rather than silently
- * accepted or clamped.
+ * clock-skew guard (PRD 5.3): an entry whose timestamp is later than
+ * {@code studioNow + maxClockSkew} means the agent clock has run ahead,
+ * and the entry is rejected with 400 rather than silently accepted or
+ * clamped. Events are skew-guarded when appended, so the derivation
+ * never sees a future-dated event.
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -45,22 +52,26 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final CheckInEntryStore store;
+    private final PresenceEventStore events;
     private final Clock clock;
     private final Duration maxClockSkew;
     private final OllamaClient ollama;
 
     /**
-     * Creates an endpoint persisting through the given store port.
+     * Creates an endpoint persisting through the given store ports.
      *
      * @param store check-in entry store to append through
+     * @param events presence event store the window is derived from
      * @param clock clock supplying the current instant for the skew guard
      * @param maxClockSkew tolerated deviation between agent and Studio clocks
      * @param ollama client parsing the notes into structured records
      * @since 1.0.0
      */
     public CheckInEntriesEndpoint(final CheckInEntryStore store,
+            final PresenceEventStore events,
             final Clock clock, final Duration maxClockSkew, final OllamaClient ollama) {
         this.store = Objects.requireNonNull(store, "store");
+        this.events = Objects.requireNonNull(events, "events");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.maxClockSkew = Objects.requireNonNull(maxClockSkew, "maxClockSkew");
         this.ollama = Objects.requireNonNull(ollama, "ollama");
@@ -90,11 +101,64 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
             send(exchange, 200);
             return;
         }
+        // The authoritative window is derived from stored events after
+        // the entry is known to be new and before the Ollama call, so a
+        // down or slow model cannot change the derivation outcome.
+        final PresenceWindow window;
+        if (Objects.nonNull(validated.response().correctsId())) {
+            // A correction re-covers the original's already-derived
+            // window; an unknown correction target cannot be derived.
+            final ExceptionalResponse<List<CheckInEntry>> original =
+                    store.findById(validated.response().correctsId());
+            if (original.wasError()) {
+                send(exchange, 500);
+                return;
+            }
+            if (original.response().isEmpty()) {
+                send(exchange, 400);
+                return;
+            }
+            final CheckInEntry target = original.response().get(0);
+            window = new PresenceWindow(target.windowStart(), target.windowEnd());
+        } else {
+            final ExceptionalResponse<List<PresenceEvent>> stored = events.findAll();
+            if (stored.wasError()) {
+                send(exchange, 500);
+                return;
+            }
+            final ExceptionalResponse<List<CheckInEntry>> entries = store.findAll();
+            if (entries.wasError()) {
+                send(exchange, 500);
+                return;
+            }
+            // The window spans the events after the latest window end
+            // any stored entry covers, up to the entry's own timestamp.
+            final Instant since = entries.response().stream()
+                    .map(CheckInEntry::windowEnd)
+                    .max(Instant::compareTo)
+                    .orElse(Instant.MIN);
+            final List<PresenceEvent> covering = stored.response().stream()
+                    .filter(event -> event.timestamp().isAfter(since)
+                            && !event.timestamp().isAfter(validated.response().timestamp()))
+                    .toList();
+            if (covering.isEmpty()) {
+                // Nothing observed covers the span: the agent flushes
+                // events before checking in rather than the service
+                // anchoring to bounds it cannot trust.
+                send(exchange, 400);
+                return;
+            }
+            // No event-level skew check is needed: events are
+            // skew-guarded when appended and the covering filter keeps
+            // them at or before the entry timestamp, which the guard
+            // above already held within tolerance.
+            window = PresenceWindow.derive(covering, clock.instant(), maxClockSkew);
+        }
         // Parsing runs only after the entry is known to be new; a down,
         // slow, or degraded model stores the raw text with parsed false
         // rather than dropping the entry (FR-4, FR-5).
         final boolean parsed = ollama.parseReply(validated.response().notes()).wasNoError();
-        if (store.append(toEntry(validated.response(), parsed)).wasError()) {
+        if (store.append(toEntry(validated.response(), window, parsed)).wasError()) {
             send(exchange, 500);
             return;
         }
@@ -104,10 +168,6 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
     private static ExceptionalResponse<ValidatedEntry> validateEntry(final String body) {
         return ExceptionalSupplier.of(() -> {
             final EntryWire wire = MAPPER.readValue(body, EntryWire.class);
-            // The window constructor rejects end-before-start; elapsed is
-            // Duration.between(windowStart, windowEnd), never a wire value.
-            final PresenceWindow window = new PresenceWindow(
-                    Instant.parse(wire.windowStart()), Instant.parse(wire.windowEnd()));
             final List<SubTaskSplit> splits = Objects.isNull(wire.splits())
                     ? List.of()
                     : wire.splits().stream()
@@ -115,12 +175,12 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
                                     split.subTaskId(), Duration.ofMinutes(split.minutes())))
                             .toList();
             return new ValidatedEntry(wire.id(), Instant.parse(wire.timestamp()),
-                    ZoneId.of(wire.zone()), wire.notes(), window, splits, wire.correctsId());
+                    ZoneId.of(wire.zone()), wire.notes(), splits, wire.correctsId());
         }).execute();
     }
 
     /**
-     * Returns whether the entry's timestamps are later than the Studio
+     * Returns whether the entry's timestamp is later than the Studio
      * clock plus the tolerated skew, meaning the agent clock has run
      * ahead (PRD 5.3).
      *
@@ -129,19 +189,18 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
      * @since 1.0.0
      */
     private boolean isSkewed(final ValidatedEntry entry) {
-        final Instant limit = clock.instant().plus(maxClockSkew);
-        return entry.timestamp().isAfter(limit) || entry.window().end().isAfter(limit);
+        return entry.timestamp().isAfter(clock.instant().plus(maxClockSkew));
     }
 
     private static CheckInEntry toEntry(final ValidatedEntry validated,
-            final boolean parsed) {
+            final PresenceWindow window, final boolean parsed) {
         return new CheckInEntry(
                 validated.id(),
                 validated.timestamp(),
                 validated.zone(),
                 validated.notes(),
-                validated.window().start(),
-                validated.window().end(),
+                window.start(),
+                window.end(),
                 validated.splits(),
                 validated.correctsId(),
                 parsed);
@@ -153,10 +212,11 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
     }
 
     // Wire shape of one posted entry; string fields so a bad value fails
-    // parsing instead of binding half-converted. An elapsed field is
-    // unknown here and fails parsing by design (FR-3).
+    // parsing instead of binding half-converted. An elapsed field and a
+    // window bound are unknown here and fail parsing by design: the
+    // window derives from stored events, never the wire (FR-3, PRD 5.3).
     record EntryWire(String id, String timestamp, String zone, String notes,
-            String windowStart, String windowEnd, List<SplitWire> splits, String correctsId) {
+            List<SplitWire> splits, String correctsId) {
     }
 
     record SplitWire(String subTaskId, Long minutes) {
@@ -169,7 +229,6 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
             Instant timestamp,
             ZoneId zone,
             String notes,
-            PresenceWindow window,
             List<SubTaskSplit> splits,
             String correctsId) {
 
@@ -178,7 +237,6 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
             Objects.requireNonNull(timestamp, "timestamp");
             Objects.requireNonNull(zone, "zone");
             Objects.requireNonNull(notes, "notes");
-            Objects.requireNonNull(window, "window");
             Objects.requireNonNull(splits, "splits");
         }
     }

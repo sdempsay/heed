@@ -3,6 +3,30 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-08 — TODO item 18: derive check-in window from stored presence events
+
+- `CheckInEntriesEndpoint` no longer takes the presence window from the
+  wire (PRD §5.3, Shawn decision 2026-12-08): `windowStart`/`windowEnd`
+  were removed from `EntryWire`, so an agent-reported bound is now an
+  unknown field that fails parsing with 400.
+- The service derives the window from stored presence events (FR-3):
+  a plain entry's window spans events after the latest window end any
+  stored entry covers, up to the entry's own timestamp; with no
+  covering events the entry is rejected with 400 (the agent flushes
+  events before checking in). A `correctsId` entry reuses the
+  original's already-derived window; an unknown correction target is
+  rejected with 400. Store read failures are 500.
+- The clock-skew guard remains a sanity check on the entry timestamp
+  (beyond `now + maxClockSkew` → 400). Events are skew-guarded when
+  appended by `PresenceEventsEndpoint`, so the derivation never sees a
+  future-dated event and no event-level check was added.
+- Tests: reworked `CheckInEntriesEndpointTest` — seeded event stores
+  per test, wire bounds stripped from all bodies, new
+  `derivesWindowFromStoredEvents` and `rejectsEntryWithoutCoveringEvents`
+  cases, agent-reported bounds rejected in `rejectsMalformedEntry`,
+  skew test now covers beyond-limit 400 and within-tolerance 200.
+- Verification: `mvn test` green (117 tests, 0 failures).
+
 ## 2026-12-08 — TODO item 14: presence sensing and event emission (Swift agent)
 
 - Created the SwiftPM package under `agent/` (library `HeedAgent`,

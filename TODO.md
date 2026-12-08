@@ -33,7 +33,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
   - AC: Rollup reads the store, maps entries to SP sub-tasks, and lists planned-vs-recorded time plus unplanned time; JSON served at `GET /week`; Markdown report is the pitch artifact; a review/redact step must pass before any rollup leaves the machine (FR-7); tests include an unplanned-time case and redaction gating.
 - [x] 13. Presence-event retention/archiving (FR-15)
   - AC: Once raw presence events are rolled into entries, an archiving job retires them from the live append-only store per configuration; entries and mappings remain intact and queryable; verified by test showing store growth stops after archiving.
-- [ ] 18. Derive check-in window from stored presence events (Shawn decision, 2026-12-08)
+- [x] 18. Derive check-in window from stored presence events (Shawn decision, 2026-12-08)
   - AC: The service computes the check-in window from stored presence events rather than trusting agent-reported bounds; the clock-skew guard stays as a sanity check on incoming timestamps; tests cover window derivation from events and skewed-timestamp rejection.
 - [x] 19. Read-only Jira sub-task catalog (`SubTaskCatalog` port) (Shawn decision, 2026-12-08)
   - AC: A `SubTaskCatalog` interface hides the SP sub-task source behind a port with a fake for tests, so the daily job and `/state` never depend on Jira being reachable; the production implementation is a read-only Jira client (no writes to Jira, ever); credentials come from config or environment variables and are never committed; any new dependency is flagged in the review request; `DailySummarizer` and `StateEndpoint` consume the catalog instead of deriving known sub-tasks from mapping history alone.

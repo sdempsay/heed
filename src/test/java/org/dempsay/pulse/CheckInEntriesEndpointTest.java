@@ -27,10 +27,11 @@ import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
- * Tests for {@link CheckInEntriesEndpoint}: split entries, entries
- * without a sub-task mapping, correction append, id dedup, the
- * derived-elapsed contract (TODO item 6, FR-3, FR-6, FR-11, FR-12,
- * FR-14), and the Ollama parse flag (TODO item 9, FR-4, FR-5).
+ * Tests for {@link CheckInEntriesEndpoint}: the check-in window derived
+ * from stored presence events (TODO item 18, FR-3, PRD 5.3), split
+ * entries, entries without a sub-task mapping, correction append, id
+ * dedup, the derived-elapsed contract (TODO item 6, FR-3, FR-6, FR-11,
+ * FR-12, FR-14), and the Ollama parse flag (TODO item 9, FR-4, FR-5).
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -43,6 +44,7 @@ public class CheckInEntriesEndpointTest {
     private static final Duration OLLAMA_TIMEOUT = Duration.ofSeconds(3);
 
     private AetherCheckInEntryStore store;
+    private AetherPresenceEventStore eventStore;
     private HttpAdapter adapter;
     private StubOllama ollama;
 
@@ -50,8 +52,8 @@ public class CheckInEntriesEndpointTest {
     private final List<AutoCloseable> extras = new ArrayList<>();
 
     /**
-     * Starts the adapter over a fresh in-memory entry store with a
-     * healthy stubbed Ollama.
+     * Starts the adapter over a fresh in-memory entry and event store
+     * with a healthy stubbed Ollama.
      *
      * @since 1.0.0
      */
@@ -60,6 +62,9 @@ public class CheckInEntriesEndpointTest {
         ollama = StubOllama.start(StubOllama.Mode.HEALTHY);
         final AetherResourceStore<CheckInEntry> entryStore = new InMemoryAetherResourceStore<>();
         store = new AetherCheckInEntryStore(entryStore);
+        final AetherResourceStore<PresenceEvent> eventResourceStore =
+                new InMemoryAetherResourceStore<>();
+        eventStore = new AetherPresenceEventStore(eventResourceStore);
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
                 InetAddress.getLoopbackAddress(),
                 0,
@@ -71,7 +76,7 @@ public class CheckInEntriesEndpointTest {
                 HeedConfig.DEFAULT_INPUT_LULL));
         assertTrue(started.wasNoError());
         adapter = started.response();
-        adapter.createContext("/entries", new CheckInEntriesEndpoint(store,
+        adapter.createContext("/entries", new CheckInEntriesEndpoint(store, eventStore,
                 Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC),
                 HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
                 new OllamaClient(ollama.url(), "test-model", OLLAMA_TIMEOUT)));
@@ -93,21 +98,24 @@ public class CheckInEntriesEndpointTest {
 
     /**
      * Accepts an entry carrying multiple sub-task splits; the stored
-     * entry round-trips through the port and its elapsed derives from
-     * the presence window (FR-3, FR-14).
+     * entry round-trips through the port and its window derives from the
+     * stored presence events (FR-3, FR-14).
      *
      * @since 1.0.0
      */
     @Test
     public void acceptsEntryWithSplits() throws Exception {
+        seedEvents(
+                event("evt-start", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T14:00:00Z")),
+                event("evt-end", PresenceEventType.LOCKED,
+                        Instant.parse("2026-12-07T14:45:00Z")));
         final String entry = """
                 {
                   "id": "entry-1",
                   "timestamp": "2026-12-07T14:45:00Z",
                   "zone": "America/Chicago",
                   "notes": "split across focus and reviews",
-                  "windowStart": "2026-12-07T14:00:00Z",
-                  "windowEnd": "2026-12-07T14:45:00Z",
                   "splits": [
                     {"subTaskId": "st-1", "minutes": 30},
                     {"subTaskId": "st-2", "minutes": 15}
@@ -131,7 +139,8 @@ public class CheckInEntriesEndpointTest {
                 new SubTaskSplit("st-1", Duration.ofMinutes(30)),
                 new SubTaskSplit("st-2", Duration.ofMinutes(15))), stored.splits());
         assertNull(stored.correctsId());
-        // Elapsed is derived from the window, never supplied by the user.
+        // Elapsed is derived from the event-derived window, never
+        // supplied by the user.
         assertEquals(Duration.ofMinutes(45),
                 Duration.between(stored.windowStart(), stored.windowEnd()));
     }
@@ -144,14 +153,17 @@ public class CheckInEntriesEndpointTest {
      */
     @Test
     public void acceptsEntryWithoutSplits() throws Exception {
+        seedEvents(
+                event("evt-start", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T14:00:00Z")),
+                event("evt-end", PresenceEventType.LOCKED,
+                        Instant.parse("2026-12-07T14:45:00Z")));
         final String entry = """
                 {
                   "id": "entry-1",
                   "timestamp": "2026-12-07T14:45:00Z",
                   "zone": "America/Chicago",
-                  "notes": "no mapping yet",
-                  "windowStart": "2026-12-07T14:00:00Z",
-                  "windowEnd": "2026-12-07T14:45:00Z"
+                  "notes": "no mapping yet"
                 }
                 """;
 
@@ -164,21 +176,72 @@ public class CheckInEntriesEndpointTest {
     }
 
     /**
-     * A correction appends a new entry referencing the original id;
-     * the original is untouched (FR-6).
+     * Derives the window from the stored presence events, not the wire:
+     * the bounds are the min and max of the covering events, and events
+     * after the entry timestamp are excluded (TODO item 18, FR-3,
+     * PRD 5.3).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void derivesWindowFromStoredEvents() throws Exception {
+        seedEvents(
+                event("evt-early", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T14:05:00Z")),
+                event("evt-late", PresenceEventType.LOCKED,
+                        Instant.parse("2026-12-07T14:40:00Z")),
+                event("evt-after", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T16:00:00Z")));
+
+        assertEquals(200, post(entryJson("entry-1", "morning focus"), "test-api-key"));
+
+        final ExceptionalResponse<List<CheckInEntry>> all = store.findAll();
+        assertTrue(all.wasNoError());
+        assertEquals(1, all.response().size());
+        assertEquals(Instant.parse("2026-12-07T14:05:00Z"),
+                all.response().get(0).windowStart());
+        assertEquals(Instant.parse("2026-12-07T14:40:00Z"),
+                all.response().get(0).windowEnd());
+    }
+
+    /**
+     * An entry with no stored events covering its span is rejected with
+     * 400 and nothing is stored: the agent flushes events before
+     * checking in rather than the service anchoring to bounds it cannot
+     * trust (TODO item 18, PRD 5.3).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void rejectsEntryWithoutCoveringEvents() throws Exception {
+        assertEquals(400, post(entryJson("entry-1", "no events yet"), "test-api-key"));
+
+        final ExceptionalResponse<List<CheckInEntry>> all = store.findAll();
+        assertTrue(all.wasNoError());
+        assertTrue(all.response().isEmpty());
+    }
+
+    /**
+     * A correction appends a new entry referencing the original id and
+     * reusing the original's already-derived window; the original is
+     * untouched (FR-6).
      *
      * @since 1.0.0
      */
     @Test
     public void correctionAppendsNewEntryReferencingOriginal() throws Exception {
+        seedEvents(
+                event("evt-start", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T14:00:00Z")),
+                event("evt-end", PresenceEventType.LOCKED,
+                        Instant.parse("2026-12-07T14:45:00Z")));
+
         assertEquals(200, post("""
                 {
                   "id": "entry-1",
                   "timestamp": "2026-12-07T14:45:00Z",
                   "zone": "America/Chicago",
                   "notes": "wrong task attribution",
-                  "windowStart": "2026-12-07T14:00:00Z",
-                  "windowEnd": "2026-12-07T14:45:00Z",
                   "splits": [{"subTaskId": "st-1", "minutes": 45}]
                 }
                 """, "test-api-key"));
@@ -189,8 +252,6 @@ public class CheckInEntriesEndpointTest {
                   "timestamp": "2026-12-07T15:10:00Z",
                   "zone": "America/Chicago",
                   "notes": "actually st-2 all window",
-                  "windowStart": "2026-12-07T14:00:00Z",
-                  "windowEnd": "2026-12-07T14:45:00Z",
                   "splits": [{"subTaskId": "st-2", "minutes": 45}],
                   "correctsId": "entry-1"
                 }
@@ -206,6 +267,34 @@ public class CheckInEntriesEndpointTest {
         assertNull(all.response().get(0).correctsId());
         assertEquals("entry-2", all.response().get(1).id());
         assertEquals("entry-1", all.response().get(1).correctsId());
+        // The correction reuses the original's event-derived window.
+        assertEquals(all.response().get(0).windowStart(),
+                all.response().get(1).windowStart());
+        assertEquals(all.response().get(0).windowEnd(),
+                all.response().get(1).windowEnd());
+    }
+
+    /**
+     * A correction referencing an unknown id is rejected with 400: the
+     * window cannot be derived without a target (TODO item 18, FR-6).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void rejectsCorrectionWithUnknownTarget() throws Exception {
+        assertEquals(400, post("""
+                {
+                  "id": "entry-2",
+                  "timestamp": "2026-12-07T15:10:00Z",
+                  "zone": "America/Chicago",
+                  "notes": "orphan correction",
+                  "correctsId": "entry-missing"
+                }
+                """, "test-api-key"));
+
+        final ExceptionalResponse<List<CheckInEntry>> all = store.findAll();
+        assertTrue(all.wasNoError());
+        assertTrue(all.response().isEmpty());
     }
 
     /**
@@ -217,14 +306,17 @@ public class CheckInEntriesEndpointTest {
      */
     @Test
     public void replayingSameEntryTwiceIsDeduplicated() throws Exception {
+        seedEvents(
+                event("evt-start", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T14:00:00Z")),
+                event("evt-end", PresenceEventType.LOCKED,
+                        Instant.parse("2026-12-07T14:45:00Z")));
         final String entry = """
                 {
                   "id": "entry-1",
                   "timestamp": "2026-12-07T14:45:00Z",
                   "zone": "America/Chicago",
-                  "notes": "morning focus",
-                  "windowStart": "2026-12-07T14:00:00Z",
-                  "windowEnd": "2026-12-07T14:45:00Z"
+                  "notes": "morning focus"
                 }
                 """;
 
@@ -244,14 +336,17 @@ public class CheckInEntriesEndpointTest {
      */
     @Test
     public void requiresApiKey() throws Exception {
+        seedEvents(
+                event("evt-start", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T14:00:00Z")),
+                event("evt-end", PresenceEventType.LOCKED,
+                        Instant.parse("2026-12-07T14:45:00Z")));
         final String entry = """
                 {
                   "id": "entry-1",
                   "timestamp": "2026-12-07T14:45:00Z",
                   "zone": "America/Chicago",
-                  "notes": "morning focus",
-                  "windowStart": "2026-12-07T14:00:00Z",
-                  "windowEnd": "2026-12-07T14:45:00Z"
+                  "notes": "morning focus"
                 }
                 """;
 
@@ -266,8 +361,9 @@ public class CheckInEntriesEndpointTest {
 
     /**
      * A body that fails to parse or validate is rejected with 400 and
-     * nothing is stored — including a user-supplied elapsed field, which
-     * the wire shape does not accept (FR-3).
+     * nothing is stored — including a user-supplied elapsed field and
+     * agent-reported window bounds, which the wire shape does not accept
+     * (FR-3, PRD 5.3).
      *
      * @since 1.0.0
      */
@@ -279,9 +375,7 @@ public class CheckInEntriesEndpointTest {
                   "id": "entry-1",
                   "timestamp": "yesterday-ish",
                   "zone": "America/Chicago",
-                  "notes": "bad timestamp",
-                  "windowStart": "2026-12-07T14:00:00Z",
-                  "windowEnd": "2026-12-07T14:45:00Z"
+                  "notes": "bad timestamp"
                 }
                 """, "test-api-key"));
         // Elapsed must derive from the window, never come from the wire.
@@ -291,9 +385,19 @@ public class CheckInEntriesEndpointTest {
                   "timestamp": "2026-12-07T14:45:00Z",
                   "zone": "America/Chicago",
                   "notes": "user-supplied elapsed",
-                  "windowStart": "2026-12-07T14:00:00Z",
-                  "windowEnd": "2026-12-07T14:45:00Z",
                   "elapsedMinutes": 45
+                }
+                """, "test-api-key"));
+        // Window bounds must derive from stored events, never come from
+        // the wire.
+        assertEquals(400, post("""
+                {
+                  "id": "entry-1",
+                  "timestamp": "2026-12-07T14:45:00Z",
+                  "zone": "America/Chicago",
+                  "notes": "agent-reported window bounds",
+                  "windowStart": "2026-12-07T14:00:00Z",
+                  "windowEnd": "2026-12-07T14:45:00Z"
                 }
                 """, "test-api-key"));
         assertEquals(400, post("""
@@ -302,19 +406,7 @@ public class CheckInEntriesEndpointTest {
                   "timestamp": "2026-12-07T14:45:00Z",
                   "zone": "America/Chicago",
                   "notes": "negative split",
-                  "windowStart": "2026-12-07T14:00:00Z",
-                  "windowEnd": "2026-12-07T14:45:00Z",
                   "splits": [{"subTaskId": "st-1", "minutes": -5}]
-                }
-                """, "test-api-key"));
-        assertEquals(400, post("""
-                {
-                  "id": "entry-1",
-                  "timestamp": "2026-12-07T14:45:00Z",
-                  "zone": "America/Chicago",
-                  "notes": "window ends before it starts",
-                  "windowStart": "2026-12-07T15:00:00Z",
-                  "windowEnd": "2026-12-07T14:45:00Z"
                 }
                 """, "test-api-key"));
 
@@ -335,6 +427,12 @@ public class CheckInEntriesEndpointTest {
         // of tolerated skew is agent-clock skew.
         final AetherResourceStore<CheckInEntry> entryStore = new InMemoryAetherResourceStore<>();
         final AetherCheckInEntryStore skewedStore = new AetherCheckInEntryStore(entryStore);
+        final AetherResourceStore<PresenceEvent> eventResourceStore =
+                new InMemoryAetherResourceStore<>();
+        final AetherPresenceEventStore skewedEvents =
+                new AetherPresenceEventStore(eventResourceStore);
+        assertTrue(skewedEvents.append(event("evt-1", PresenceEventType.ACTIVE,
+                Instant.parse("2026-12-07T14:30:00Z"))).wasNoError());
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
                 InetAddress.getLoopbackAddress(),
                 0,
@@ -347,41 +445,27 @@ public class CheckInEntriesEndpointTest {
         assertTrue(started.wasNoError());
         final HttpAdapter skewedAdapter = started.response();
         skewedAdapter.createContext("/entries", new CheckInEntriesEndpoint(skewedStore,
+                skewedEvents,
                 Clock.fixed(Instant.parse("2026-12-07T15:00:00Z"), ZoneOffset.UTC),
                 HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
                 new OllamaClient(ollama.url(), "test-model", OLLAMA_TIMEOUT)));
         try {
-            // windowEnd beyond now + maxClockSkew.
-            assertEquals(400, postTo(skewedAdapter, """
-                    {
-                      "id": "entry-skew",
-                      "timestamp": "2026-12-07T15:02:00Z",
-                      "zone": "America/Chicago",
-                      "notes": "agent clock ahead",
-                      "windowStart": "2026-12-07T14:30:00Z",
-                      "windowEnd": "2026-12-07T15:06:00Z"
-                    }
-                    """, "test-api-key"));
             // timestamp beyond now + maxClockSkew.
             assertEquals(400, postTo(skewedAdapter, """
                     {
-                      "id": "entry-skew-2",
+                      "id": "entry-skew",
                       "timestamp": "2026-12-07T15:06:00Z",
                       "zone": "America/Chicago",
-                      "notes": "agent clock ahead",
-                      "windowStart": "2026-12-07T14:30:00Z",
-                      "windowEnd": "2026-12-07T15:00:00Z"
+                      "notes": "agent clock ahead"
                     }
                     """, "test-api-key"));
-            // Within tolerance: accepted.
+            // Within tolerance: accepted, window derived from the event.
             assertEquals(200, postTo(skewedAdapter, """
                     {
                       "id": "entry-ok",
                       "timestamp": "2026-12-07T15:04:00Z",
                       "zone": "America/Chicago",
-                      "notes": "within tolerance",
-                      "windowStart": "2026-12-07T14:30:00Z",
-                      "windowEnd": "2026-12-07T15:04:00Z"
+                      "notes": "within tolerance"
                     }
                     """, "test-api-key"));
 
@@ -389,6 +473,10 @@ public class CheckInEntriesEndpointTest {
             assertTrue(all.wasNoError());
             assertEquals(1, all.response().size());
             assertEquals("entry-ok", all.response().get(0).id());
+            assertEquals(Instant.parse("2026-12-07T14:30:00Z"),
+                    all.response().get(0).windowStart());
+            assertEquals(Instant.parse("2026-12-07T14:30:00Z"),
+                    all.response().get(0).windowEnd());
         } finally {
             skewedAdapter.close();
         }
@@ -402,6 +490,11 @@ public class CheckInEntriesEndpointTest {
      */
     @Test
     public void healthyOllamaStoresEntryParsed() throws Exception {
+        seedEvents(
+                event("evt-start", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T14:00:00Z")),
+                event("evt-end", PresenceEventType.LOCKED,
+                        Instant.parse("2026-12-07T14:45:00Z")));
         assertEquals(200, post(entryJson("entry-parsed", "morning focus"), "test-api-key"));
 
         final ExceptionalResponse<List<CheckInEntry>> all = store.findAll();
@@ -419,6 +512,11 @@ public class CheckInEntriesEndpointTest {
      */
     @Test
     public void degradedOllamaStoresEntryUnparsed() throws Exception {
+        seedEvents(
+                event("evt-start", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T14:00:00Z")),
+                event("evt-end", PresenceEventType.LOCKED,
+                        Instant.parse("2026-12-07T14:45:00Z")));
         final StubOllama degraded = StubOllama.start(StubOllama.Mode.DEGRADED);
         extras.add(degraded);
         final HttpAdapter degradedAdapter = adapterOver(
@@ -443,6 +541,11 @@ public class CheckInEntriesEndpointTest {
      */
     @Test
     public void downOllamaStillAcceptsEntryUnparsed() throws Exception {
+        seedEvents(
+                event("evt-start", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T14:00:00Z")),
+                event("evt-end", PresenceEventType.LOCKED,
+                        Instant.parse("2026-12-07T14:45:00Z")));
         final StubOllama down = StubOllama.down();
         final HttpAdapter downAdapter = adapterOver(
                 new OllamaClient(down.url(), "test-model", OLLAMA_TIMEOUT));
@@ -458,6 +561,17 @@ public class CheckInEntriesEndpointTest {
         assertEquals(false, all.response().get(0).parsed());
     }
 
+    private static PresenceEvent event(final String id, final PresenceEventType type,
+            final Instant timestamp) {
+        return new PresenceEvent(id, type, timestamp, ZONE);
+    }
+
+    private void seedEvents(final PresenceEvent... seeded) {
+        for (final PresenceEvent event : seeded) {
+            assertTrue(eventStore.append(event).wasNoError());
+        }
+    }
+
     private HttpAdapter adapterOver(final OllamaClient ollamaClient) {
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
                 InetAddress.getLoopbackAddress(),
@@ -470,7 +584,7 @@ public class CheckInEntriesEndpointTest {
                 HeedConfig.DEFAULT_INPUT_LULL));
         assertTrue(started.wasNoError());
         final HttpAdapter target = started.response();
-        target.createContext("/entries", new CheckInEntriesEndpoint(store,
+        target.createContext("/entries", new CheckInEntriesEndpoint(store, eventStore,
                 Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC),
                 HeedConfig.DEFAULT_MAX_CLOCK_SKEW, ollamaClient));
         return target;
@@ -482,9 +596,7 @@ public class CheckInEntriesEndpointTest {
                   "id": "%s",
                   "timestamp": "2026-12-07T14:45:00Z",
                   "zone": "America/Chicago",
-                  "notes": "%s",
-                  "windowStart": "2026-12-07T14:00:00Z",
-                  "windowEnd": "2026-12-07T14:45:00Z"
+                  "notes": "%s"
                 }
                 """.formatted(id, notes);
     }
