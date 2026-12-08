@@ -3,6 +3,45 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-08 — TODO item 11: daily summarization and sub-task mapping (FR-11)
+
+- Added `DailySummary` (id, day, summarizedAt) behind `DailySummaryStore` /
+  `AetherDailySummaryStore`: the append-only per-day watermark — the only
+  trace of a summarized day (empty days included) and what a catch-up run
+  reads to know which days are owed.
+- Added `UnmatchedPost` (id, day, entryIds, createdAt) behind
+  `UnmatchedPostStore` / `AetherUnmatchedPostStore`: the no-carrier post
+  batching a day's unmatched work into one record per day (entry ids only;
+  no carrier client exists, so no outbound call).
+- Added `DailySummarizer`: one catch-up pass summarizes every owed day —
+  from the day after the latest watermark (or the day of the oldest entry
+  when bootstrapping) through yesterday in the working-hours zone — mapping
+  each entry's splits to the latest known sub-task title from the mapping
+  history (PRD 4 read-only; no SP client yet) and batching entries with no
+  splits or unknown sub-task ids into the day's one post. A day is
+  watermarked only when every one of its records appended, so a failed day
+  is retried without duplicating; (entryId, subTaskId) dedup keys make
+  retries idempotent. Today is never summarized.
+- Wired the trigger into `PresenceEventsEndpoint`: after a successful
+  persist, a batch containing an ACTIVE event runs the idempotent
+  summarizer; the result is discarded, so a summarization failure never
+  breaks event ingestion (200 either way).
+- Tests: new `DailySummarizerTest` (5 cases — catch-up including empty
+  days, sub-task id + title snapshotted at mapping time, one-post-per-day
+  batching, today never summarized, no entries is a no-op) plus a new
+  `PresenceEventsEndpointTest` case (idle-only batch does not trigger; an
+  active batch watermarks the previous day). All 93 tests green
+  (`mvn -q verify`).
+- Found while working: `InMemoryAetherResourceStore.list` sorts by record
+  id, not chronology, so `StateEndpoint`'s last-put-wins "latest title"
+  can be stale; `DailySummarizer` picks the max `mappedAt` instead. Logged
+  as a TODO housekeeping item, not fixed here.
+- Checked off TODO item 11; committing only this item's files
+  (DailySummary, DailySummaryStore, AetherDailySummaryStore, UnmatchedPost,
+  UnmatchedPostStore, AetherUnmatchedPostStore, DailySummarizer,
+  DailySummarizerTest, PresenceEventsEndpoint, PresenceEventsEndpointTest,
+  TODO.md, ACTIONS.md, PRD-update.md).
+
 ## 2026-12-08 — TODO item 10: re-parse sweep (FR-4, FR-6)
 
 - Added `StructuredRecord` (entryId, structured JSON text, parsedAt): an

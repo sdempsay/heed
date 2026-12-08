@@ -1,0 +1,211 @@
+package org.dempsay.pulse;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+import org.dempsay.utils.exceptional.api.ExceptionalResponse;
+
+/**
+ * Daily summarization job (FR-11): maps the previous day's check-in
+ * hits to SP sub-tasks and batches the day's unmatched work into one
+ * no-carrier post. Triggered by the first active event of the day
+ * (wired into {@link PresenceEventsEndpoint}) and catching up for any
+ * missed days, so a service that was down owes nothing when it
+ * returns.
+ *
+ * <p>Day boundaries are expressed in the configured working-hours
+ * zone; today is never summarized — it is owed by the next day's run.
+ * Each summarized day leaves a {@link DailySummary} watermark, the
+ * only trace of a day with no entries, and the watermark is what a
+ * catch-up run reads to know which days are still owed.
+ *
+ * <p>Mapping is read-only toward the sub-tasks (PRD 4): the known
+ * sub-task catalog — id to latest title — is the mapping history
+ * itself, since no SP client exists yet; an entry whose splits name a
+ * sub-task outside the catalog, or an entry with no splits at all, is
+ * unmatched work batched into the day's post. Mapping records and the
+ * post are appended, never edits (FR-6); a day is watermarked only
+ * when every one of its records appended, so a failed day is retried
+ * on the next run without duplicating records.
+ *
+ * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
+ * @since 1.0.0
+ */
+public final class DailySummarizer {
+
+    private final CheckInEntryStore entries;
+    private final MappingRecordStore mappings;
+    private final DailySummaryStore summaries;
+    private final UnmatchedPostStore posts;
+    private final WorkingHours workingHours;
+    private final Clock clock;
+
+    /**
+     * Creates a job over the given stores.
+     *
+     * @param entries check-in entry store holding the day's entries
+     * @param mappings store appending the mapping records
+     * @param summaries store appending the daily watermarks
+     * @param posts store appending the no-carrier posts
+     * @param workingHours working-hours window supplying the day-boundary zone
+     * @param clock clock stamping the record times
+     * @since 1.0.0
+     */
+    public DailySummarizer(final CheckInEntryStore entries,
+            final MappingRecordStore mappings, final DailySummaryStore summaries,
+            final UnmatchedPostStore posts, final WorkingHours workingHours,
+            final Clock clock) {
+        this.entries = Objects.requireNonNull(entries, "entries");
+        this.mappings = Objects.requireNonNull(mappings, "mappings");
+        this.summaries = Objects.requireNonNull(summaries, "summaries");
+        this.posts = Objects.requireNonNull(posts, "posts");
+        this.workingHours = Objects.requireNonNull(workingHours, "workingHours");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /**
+     * Runs one catch-up pass.
+     *
+     * <p>Summarizes every owed day — from the day after the latest
+     * watermark (or, bootstrapping, the day of the oldest entry) up to
+     * yesterday in the working-hours zone. Per-record append failures
+     * never abort the pass: the failed day is left unwatermarked and
+     * retried on the next run; store read failures travel as failure
+     * responses.
+     *
+     * @return success wrapping the number of days this pass
+     *     summarized, or a failure response when a store read fails
+     * @since 1.0.0
+     */
+    public ExceptionalResponse<Integer> summarize() {
+        return entries.findAll().chain((listener, found) ->
+                mappings.findAll().chain((ignored, mapped) ->
+                        summaries.findAll().chain((ignored2, watermarks) ->
+                                posts.findAll().chain((ignored3, storedPosts) ->
+                                        ExceptionalResponse.success(summarizeDays(
+                                                found, mapped, watermarks, storedPosts))))));
+    }
+
+    private int summarizeDays(final List<CheckInEntry> found,
+            final List<MappingRecord> mapped, final List<DailySummary> watermarks,
+            final List<UnmatchedPost> storedPosts) {
+        final LocalDate today = dayOf(clock.instant());
+        final LocalDate first = firstOwedDay(found, watermarks);
+        if (first == null) {
+            return 0;
+        }
+        // Known sub-task catalog: sub-task id to latest mapping record,
+        // from the mapping history itself (PRD 4 read-only mapping;
+        // no SP client yet). Store list order is by record id, not
+        // chronological, so the latest mappedAt wins per sub-task.
+        final Map<String, MappingRecord> latest = new HashMap<>();
+        final Set<String> mappedKeys = new HashSet<>();
+        for (final MappingRecord record : mapped) {
+            latest.merge(record.subTaskId(), record,
+                    (a, b) -> a.mappedAt().isAfter(b.mappedAt()) ? a : b);
+            mappedKeys.add(mappedKey(record.entryId(), record.subTaskId()));
+        }
+        int days = 0;
+        for (LocalDate day = first; day.isBefore(today); day = day.plusDays(1)) {
+            if (summarizeDay(day, entriesFor(day, found), latest, mappedKeys, storedPosts)) {
+                days++;
+            }
+        }
+        return days;
+    }
+
+    private LocalDate firstOwedDay(final List<CheckInEntry> found,
+            final List<DailySummary> watermarks) {
+        final Optional<LocalDate> last = watermarks.stream()
+                .map(DailySummary::day)
+                .max(LocalDate::compareTo);
+        if (last.isPresent()) {
+            return last.get().plusDays(1);
+        }
+        // Bootstrap: start from the day of the oldest entry; with no
+        // entries at all there is nothing to summarize.
+        return found.stream()
+                .map(entry -> dayOf(entry.timestamp()))
+                .min(LocalDate::compareTo)
+                .orElse(null);
+    }
+
+    private boolean summarizeDay(final LocalDate day, final List<CheckInEntry> dayEntries,
+            final Map<String, MappingRecord> latest, final Set<String> mappedKeys,
+            final List<UnmatchedPost> storedPosts) {
+        final List<String> unmatched = new ArrayList<>();
+        boolean appended = true;
+        for (final CheckInEntry entry : dayEntries) {
+            if (entry.splits().isEmpty()) {
+                unmatched.add(entry.id());
+                continue;
+            }
+            boolean known = true;
+            for (final SubTaskSplit split : entry.splits()) {
+                final MappingRecord source = latest.get(split.subTaskId());
+                if (source == null) {
+                    // A sub-task outside the catalog is work to add,
+                    // batched into the day's post.
+                    known = false;
+                    continue;
+                }
+                final String key = mappedKey(entry.id(), split.subTaskId());
+                if (mappedKeys.contains(key)) {
+                    continue;
+                }
+                final MappingRecord record = new MappingRecord(UUID.randomUUID().toString(),
+                        entry.id(), split.subTaskId(), source.subTaskTitle(), clock.instant());
+                if (mappings.append(record).wasNoError()) {
+                    mappedKeys.add(key);
+                } else {
+                    appended = false;
+                }
+            }
+            if (!known) {
+                unmatched.add(entry.id());
+            }
+        }
+        if (!unmatched.isEmpty() && !hasPostFor(day, storedPosts)
+                && posts.append(new UnmatchedPost(UUID.randomUUID().toString(), day,
+                        unmatched, clock.instant())).wasError()) {
+            appended = false;
+        }
+        if (!appended) {
+            // No watermark: the next run retries this day; the dedup
+            // keys keep the retry from duplicating records.
+            return false;
+        }
+        return summaries.append(new DailySummary(UUID.randomUUID().toString(), day,
+                clock.instant())).wasNoError();
+    }
+
+    private LocalDate dayOf(final Instant timestamp) {
+        return LocalDate.ofInstant(timestamp, workingHours.zone());
+    }
+
+    private List<CheckInEntry> entriesFor(final LocalDate day,
+            final List<CheckInEntry> found) {
+        return found.stream()
+                .filter(entry -> dayOf(entry.timestamp()).isEqual(day))
+                .toList();
+    }
+
+    private static String mappedKey(final String entryId, final String subTaskId) {
+        return entryId + "|" + subTaskId;
+    }
+
+    private static boolean hasPostFor(final LocalDate day,
+            final List<UnmatchedPost> storedPosts) {
+        return storedPosts.stream().anyMatch(post -> post.day().isEqual(day));
+    }
+}

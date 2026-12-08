@@ -9,7 +9,10 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
@@ -32,6 +35,8 @@ import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 public class PresenceEventsEndpointTest {
 
     private AetherPresenceEventStore store;
+    private AetherCheckInEntryStore checkInEntries;
+    private AetherDailySummaryStore summaries;
     private HttpAdapter adapter;
 
     /**
@@ -56,9 +61,16 @@ public class PresenceEventsEndpointTest {
                 HeedConfig.DEFAULT_INPUT_LULL));
         assertTrue(started.wasNoError());
         adapter = started.response();
-        adapter.createContext("/events", new PresenceEventsEndpoint(store,
-                Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC),
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+        final Clock now = Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC);
+        checkInEntries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
+        summaries = new AetherDailySummaryStore(new InMemoryAetherResourceStore<>());
+        adapter.createContext("/events", new PresenceEventsEndpoint(store, now,
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                new DailySummarizer(checkInEntries,
+                        new AetherMappingRecordStore(new InMemoryAetherResourceStore<>()),
+                        summaries,
+                        new AetherUnmatchedPostStore(new InMemoryAetherResourceStore<>()),
+                        WorkingHours.defaults(), now)));
     }
 
     /**
@@ -205,7 +217,13 @@ public class PresenceEventsEndpointTest {
         final HttpAdapter skewedAdapter = started.response();
         skewedAdapter.createContext("/events", new PresenceEventsEndpoint(skewedStore,
                 Clock.fixed(Instant.parse("2026-12-07T15:00:00Z"), ZoneOffset.UTC),
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                new DailySummarizer(new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>()),
+                        new AetherMappingRecordStore(new InMemoryAetherResourceStore<>()),
+                        new AetherDailySummaryStore(new InMemoryAetherResourceStore<>()),
+                        new AetherUnmatchedPostStore(new InMemoryAetherResourceStore<>()),
+                        WorkingHours.defaults(),
+                        Clock.fixed(Instant.parse("2026-12-07T15:00:00Z"), ZoneOffset.UTC))));
         try {
             // One event beyond now + maxClockSkew rejects the whole batch.
             assertEquals(400, postTo(skewedAdapter, """
@@ -228,6 +246,41 @@ public class PresenceEventsEndpointTest {
         } finally {
             skewedAdapter.close();
         }
+    }
+
+    /**
+     * The first active event of the day triggers the daily summary job
+     * (FR-11): an idle-only batch leaves the job untriggered, while
+     * the active batch summarizes the previous day's owed entries.
+     * Ingestion succeeds either way.
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void firstActiveEventTriggersDailySummarization() throws Exception {
+        // Chicago 2026-12-30, the day before the fixed Studio clock's
+        // working day: owed for summarization.
+        final Instant yesterday = Instant.parse("2026-12-30T20:00:00Z");
+        assertTrue(checkInEntries.append(new CheckInEntry("e1", yesterday,
+                ZoneId.of("America/Chicago"), "worked",
+                yesterday.minus(Duration.ofMinutes(30)), yesterday, List.of(),
+                null, true)).wasNoError());
+
+        // An idle-only batch leaves the job untriggered.
+        assertEquals(200, post("""
+                [{"id": "evt-idle", "type": "idle", "timestamp": "2026-12-30T21:00:00Z", "zone": "America/Chicago"}]
+                """, "test-api-key"));
+        assertTrue(summaries.findAll().response().isEmpty());
+
+        // The active batch triggers the catch-up: yesterday is
+        // watermarked, so the day is no longer owed.
+        assertEquals(200, post("""
+                [{"id": "evt-active", "type": "active", "timestamp": "2026-12-30T22:00:00Z", "zone": "America/Chicago"}]
+                """, "test-api-key"));
+        final ExceptionalResponse<List<DailySummary>> watermarks = summaries.findAll();
+        assertTrue(watermarks.wasNoError());
+        assertEquals(1, watermarks.response().size());
+        assertEquals(LocalDate.of(2026, 12, 30), watermarks.response().get(0).day());
     }
 
     private int post(final String body, final String apiKey) throws Exception {

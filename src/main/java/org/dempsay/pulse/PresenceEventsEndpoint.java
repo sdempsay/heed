@@ -33,6 +33,11 @@ import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
  * and the batch is rejected with 400 rather than silently accepted or
  * clamped.
  *
+ * <p>An accepted batch containing an active event triggers the daily
+ * summarization job (FR-11): the first active event of the day runs
+ * the catch-up pass over previous days. The job is failure-isolated —
+ * its outcome never changes the accepted batch's response.
+ *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
  */
@@ -43,6 +48,7 @@ public final class PresenceEventsEndpoint implements HttpHandler {
     private final PresenceEventStore store;
     private final Clock clock;
     private final Duration maxClockSkew;
+    private final DailySummarizer summarizer;
 
     /**
      * Creates an endpoint persisting through the given store port.
@@ -50,13 +56,17 @@ public final class PresenceEventsEndpoint implements HttpHandler {
      * @param store presence-event store to append through
      * @param clock clock supplying the current instant for the skew guard
      * @param maxClockSkew tolerated deviation between agent and Studio clocks
+     * @param summarizer daily summary job the first active event of the
+     *     day triggers (FR-11)
      * @since 1.0.0
      */
     public PresenceEventsEndpoint(final PresenceEventStore store,
-            final Clock clock, final Duration maxClockSkew) {
+            final Clock clock, final Duration maxClockSkew,
+            final DailySummarizer summarizer) {
         this.store = Objects.requireNonNull(store, "store");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.maxClockSkew = Objects.requireNonNull(maxClockSkew, "maxClockSkew");
+        this.summarizer = Objects.requireNonNull(summarizer, "summarizer");
     }
 
     @Override
@@ -75,6 +85,12 @@ public final class PresenceEventsEndpoint implements HttpHandler {
         if (!persist(parsed.response())) {
             send(exchange, 500);
             return;
+        }
+        if (hasActiveEvent(parsed.response())) {
+            // The first active event of the day triggers the daily
+            // summary job (FR-11); its outcome never changes the
+            // accepted batch's response.
+            summarizer.summarize();
         }
         send(exchange, 200);
     }
@@ -121,6 +137,18 @@ public final class PresenceEventsEndpoint implements HttpHandler {
             }
         }
         return true;
+    }
+
+    /**
+     * Returns whether the batch contains an active event, the trigger
+     * for the daily summarization job (FR-11).
+     *
+     * @param events parsed batch to check
+     * @return true when any event is active
+     * @since 1.0.0
+     */
+    private static boolean hasActiveEvent(final List<PresenceEvent> events) {
+        return events.stream().anyMatch(event -> event.type() == PresenceEventType.ACTIVE);
     }
 
     private static void send(final HttpExchange exchange, final int status) throws IOException {

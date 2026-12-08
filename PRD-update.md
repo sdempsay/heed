@@ -3,6 +3,47 @@
 Requirements learned during implementation that are not (yet) reflected in
 PRD.md. Folded back into the PRD at the next revision.
 
+## 2026-12-08 — TODO item 11: daily summarization and sub-task mapping (FR-11)
+
+The PRD says a daily summarization job maps the previous day's hits to SP
+sub-tasks and batches unmatched work into a no-carrier post, but leaves the
+day boundary, the watermark, and the post's shape open. Implementation
+picked the following interpretations (assumptions stated for review):
+
+- Day boundary: the configured working-hours zone (default `America/Chicago`).
+  "Today" is never summarized — it becomes owed on the next day's run. Owed
+  days run from the day after the latest watermark (or, bootstrapping, the
+  day of the oldest entry) through yesterday; with no entries at all the run
+  is a no-op.
+- The per-day watermark is an explicit append-only record — `DailySummary`
+  (id, day, summarizedAt) behind `DailySummaryStore` — the only trace of a
+  summarized day, including an empty one; a catch-up run reads the
+  watermarks to know which days are still owed.
+- "No-carrier post" is an append-only record — `UnmatchedPost`
+  (id, day, entryIds, createdAt) behind `UnmatchedPostStore` — carrying just
+  the entry ids, at most one per day with unmatched work. No carrier client
+  exists, so no outbound call is made.
+- Sub-task titles come from the mapping history itself (PRD 4 read-only
+  mapping; no SP/Jira client or directory port yet): the snapshot title is
+  the `subTaskTitle` of the record with the latest `mappedAt` for that
+  sub-task id (store list order is by record id, not chronology). A split
+  naming a sub-task id with no title anywhere in the history is unknown: the
+  entry lands in the day's post, never mapped with a placeholder title.
+- An entry whose splits name known sub-task ids gets a `MappingRecord` per
+  split; an entry with no splits or any unknown split id lands in the day's
+  post — an entry may appear in both the mapping and the post.
+- Idempotency follows the `ReparseSweep` precedent: an already-mapped
+  (entryId, subTaskId) pair is skipped, a failed day is left unwatermarked
+  and retried without duplicating records, and a per-day post guard stops a
+  retry from appending a second post.
+- Trigger: `PresenceEventsEndpoint` runs the summarizer after a successful
+  persist when the batch contains an ACTIVE event (the day's first active
+  event); its result is discarded, so a summarization failure never breaks
+  event ingestion — the endpoint answers 200 either way.
+- `ReparseSweep` stays standalone: item 11 adds the daily job's trigger but
+  no job loop exists, so the re-parse recovery trigger ("once Ollama is
+  back") remains open.
+
 ## 2026-12-08 — TODO item 10: re-parse sweep mechanics (FR-4, FR-6)
 
 The PRD says a re-parse sweep structures previously unparsed entries but

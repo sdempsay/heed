@@ -27,7 +27,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
   - AC: Prompt phrasing and reply parsing call Ollama with a short timeout; unreachable or slow Ollama falls back to canned prompts and raw-text storage with `parsed: false` — entries are never dropped and are accepted while Ollama is down (FR-4, FR-5); tests stub Ollama down/degraded/slow.
 - [x] 10. Re-parse sweep
   - AC: On Ollama recovery, a sweep re-parses entries flagged `parsed: false` into structured records without altering the append-only originals; sweep is test-covered with a memory store.
-- [ ] 11. Daily summarization and sub-task mapping (FR-11)
+- [x] 11. Daily summarization and sub-task mapping (FR-11)
   - AC: Job triggers on the first active event of the day and catches up for missed days; maps the previous day's entries to SP sub-tasks; mapping records are separate append-only records that snapshot sub-task id and title at mapping time; unmatched work is batched into exactly one no-carrier post per day; tests cover catch-up and snapshot immutability.
 - [ ] 12. Weekly rollup (`GET /week` + Markdown artifact)
   - AC: Rollup reads the store, maps entries to SP sub-tasks, and lists planned-vs-recorded time plus unplanned time; JSON served at `GET /week`; Markdown report is the pitch artifact; a review/redact step must pass before any rollup leaves the machine (FR-7); tests include an unplanned-time case and redaction gating.
@@ -60,3 +60,4 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 - [ ] Both endpoints accept any HTTP method; a GET reaches the parser and gets a 400. Return 405 for anything other than POST (Peyton review, 2026-12-07).
 - [ ] `CheckInEntry` requires notes non-null, so an entry with no notes gets a 400. Decide whether empty/absent notes should be allowed (a one-tap "in a meeting" reply in item 8 might have none) (Peyton review, 2026-12-07).
 - [ ] `PresenceEventsEndpoint.java` is missing a newline at the end of the file (Peyton review, 2026-12-07).
+- [ ] `StateEndpoint` derives the latest sub-task title last-put-wins over `findAll`; `InMemoryAetherResourceStore.list` sorts by record id, not chronology, so the "latest" title can be stale. `DailySummarizer` picks the max `mappedAt` instead; align `StateEndpoint` or fold into item 12 (found during the item-11 run, 2026-12-08).
