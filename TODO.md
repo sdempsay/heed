@@ -29,7 +29,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
   - AC: On Ollama recovery, a sweep re-parses entries flagged `parsed: false` into structured records without altering the append-only originals; sweep is test-covered with a memory store.
 - [x] 11. Daily summarization and sub-task mapping (FR-11)
   - AC: Job triggers on the first active event of the day and catches up for missed days; maps the previous day's entries to SP sub-tasks; mapping records are separate append-only records that snapshot sub-task id and title at mapping time; unmatched work is batched into exactly one no-carrier post per day; tests cover catch-up and snapshot immutability.
-- [ ] 12. Weekly rollup (`GET /week` + Markdown artifact)
+- [x] 12. Weekly rollup (`GET /week` + Markdown artifact)
   - AC: Rollup reads the store, maps entries to SP sub-tasks, and lists planned-vs-recorded time plus unplanned time; JSON served at `GET /week`; Markdown report is the pitch artifact; a review/redact step must pass before any rollup leaves the machine (FR-7); tests include an unplanned-time case and redaction gating.
 - [ ] 13. Presence-event retention/archiving (FR-15)
   - AC: Once raw presence events are rolled into entries, an archiving job retires them from the live append-only store per configuration; entries and mappings remain intact and queryable; verified by test showing store growth stops after archiving.

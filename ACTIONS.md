@@ -426,3 +426,33 @@ see TODO.md for what needs doing next.
 - Checked off TODO item 5; committing only this item's files
   (PresenceEventsEndpoint, PresenceEventsEndpointTest,
   PresenceEventStore, AetherPresenceEventStore, TODO.md, ACTIONS.md).
+
+## TODO item 12 — weekly rollup (GET /week + Markdown artifact)
+
+- Added `WeeklyReport`: the rollup record — week window (Mon-Sun in
+  the working-hours zone), planned sub-tasks with recorded time
+  (title prefers the mapping-record snapshot so history does not
+  drift, FR-7), and unplanned minutes.
+- Added `Redaction`: the review/redact port the Markdown pitch
+  artifact must pass before it leaves the machine (FR-7); a failing
+  review blocks the artifact — nothing is handed off.
+- Added `WeeklyRollup`: chains the entry, mapping, and catalog reads
+  via `ExceptionalResponse.chain`; maps the week's entries to
+  sub-tasks via the catalog; unplanned time is the elapsed minutes of
+  entries with no splits plus minutes of splits naming a sub-task
+  outside the catalog; `markdown(Redaction)` renders the pitch
+  artifact and gates it through redaction.
+- Added `WeekEndpoint` (`GET /week`): JSON wire record mirroring
+  `StateEndpoint` (Jackson, NON_NULL, component order = field order);
+  store or catalog failure answers 500; 401 auth inherited from
+  `HttpAdapter.createContext`.
+- Added `WeeklyRollupTest` (4 tests: planned-vs-recorded with
+  snapshot titles, unplanned time incl. previous-week exclusion and
+  outside-catalog splits, redaction gate pass/block, catalog failure)
+  and `WeekEndpointTest` (3 tests: JSON contract, 401 without a
+  valid key, 500 on catalog failure) over InMemoryAetherResourceStore
+  and FakeSubTaskCatalog with a fixed mid-week clock.
+- `mvn -q verify`: green — full suite passes, checkstyle clean.
+- Checked off TODO item 12; committing only this item's files
+  (WeeklyReport, Redaction, WeeklyRollup, WeekEndpoint,
+  WeeklyRollupTest, WeekEndpointTest, TODO.md, ACTIONS.md).
