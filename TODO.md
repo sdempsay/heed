@@ -54,7 +54,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 
 ## Housekeeping
 
-- [ ] Untrack `target/` build artifacts (41 files tracked since the baseline commit) and add a `.gitignore` for it (found during the TODO 2 code review, 2026-12-07).
+- [x] Untrack `target/` build artifacts (41 files tracked since the baseline commit) and add a `.gitignore` for it (found during the TODO 2 code review, 2026-12-07). (Landed 50f5dc6.)
 - [ ] Restore the dropped tests: multiple sub-task splits, correction-append, and negative split minutes rejected (dropped during the item-3 Aether follow-up, 2026-12-07). Item-6 endpoint tests now cover multiple splits, correction append, and negative split minutes; confirm and tick.
 - [ ] Rename the Maven coordinates and Java package from pulse-check to heed (drift noted in the item-3 follow-up, 2026-12-07).
 - [x] Clock-skew guard on `/entries` and `/events` (Peyton review blocker, 2026-12-07): pass Clock + maxClockSkew into both endpoints; reject (400) any entry whose windowEnd or timestamp is later than now + maxClockSkew; add a skewed-entry test. Land as its own commit before item 8. PRD question for Shawn: should the service derive the window from stored presence events instead of trusting agent bounds? (Landed 36c3112.)
