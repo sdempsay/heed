@@ -1,0 +1,147 @@
+package org.dempsay.pulse;
+
+import java.io.IOException;
+import java.io.OutputStream;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+
+import org.dempsay.utils.exceptional.api.ExceptionalResponse;
+import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
+
+/**
+ * Handles {@code GET /state}: the current prompt policy plus the open
+ * SP sub-tasks (PRD 5.2, 5.3).
+ *
+ * <p>The policy is decided by the {@link Scheduler} from the observed
+ * events and check-in entries. The agent polls this endpoint every
+ * {@link #POLL_INTERVAL}; while the service is unreachable it backs off
+ * from {@link #BACKOFF_START}, doubling after each failed poll up to
+ * {@link #BACKOFF_MAX}, and resumes the poll interval once the service
+ * answers again.
+ *
+ * <p>Open sub-tasks are those the service knows about: mapping records
+ * snapshot the sub-task id and title at mapping time (FR-7), so the list
+ * dedupes by sub-task id — the latest snapshot wins — and sorts by id for
+ * a stable response. A store read failure answers 500.
+ *
+ * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
+ * @since 1.0.0
+ */
+public final class StateEndpoint implements HttpHandler {
+
+    /** Poll interval the agent uses while the service is reachable. */
+    public static final Duration POLL_INTERVAL = Duration.ofSeconds(60);
+
+    /** Backoff the agent starts from when the service is unreachable. */
+    public static final Duration BACKOFF_START = Duration.ofSeconds(60);
+
+    /** Upper bound of the backoff while the service stays unreachable. */
+    public static final Duration BACKOFF_MAX = Duration.ofMinutes(10);
+
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private final PresenceEventStore events;
+    private final CheckInEntryStore entries;
+    private final MappingRecordStore mappings;
+    private final Scheduler scheduler;
+    private final Clock clock;
+
+    /**
+     * Creates an endpoint reading through the given store ports.
+     *
+     * @param events presence-event store to read through
+     * @param entries check-in entry store to read through
+     * @param mappings mapping-record store to read through
+     * @param scheduler policy scheduler deciding the prompt policy
+     * @param clock clock supplying the current instant
+     * @since 1.0.0
+     */
+    public StateEndpoint(final PresenceEventStore events,
+            final CheckInEntryStore entries,
+            final MappingRecordStore mappings,
+            final Scheduler scheduler,
+            final Clock clock) {
+        this.events = Objects.requireNonNull(events, "events");
+        this.entries = Objects.requireNonNull(entries, "entries");
+        this.mappings = Objects.requireNonNull(mappings, "mappings");
+        this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    @Override
+    public void handle(final HttpExchange exchange) throws IOException {
+        final ExceptionalResponse<List<PresenceEvent>> observed = events.findAll();
+        if (observed.wasError()) {
+            send(exchange, 500);
+            return;
+        }
+        final ExceptionalResponse<List<CheckInEntry>> recorded = entries.findAll();
+        if (recorded.wasError()) {
+            send(exchange, 500);
+            return;
+        }
+        final ExceptionalResponse<List<MappingRecord>> mapped = mappings.findAll();
+        if (mapped.wasError()) {
+            send(exchange, 500);
+            return;
+        }
+        final ExceptionalResponse<byte[]> rendered = render(
+                scheduler.policy(clock.instant(), observed.response(), recorded.response()),
+                mapped.response());
+        if (rendered.wasError()) {
+            send(exchange, 500);
+            return;
+        }
+        send(exchange, 200, rendered.response());
+    }
+
+    private static ExceptionalResponse<byte[]> render(final PromptPolicy policy,
+            final List<MappingRecord> records) {
+        return ExceptionalSupplier.of(() -> MAPPER.writeValueAsBytes(
+                new StateWire(policy.wire(), openSubTasks(records)))).execute();
+    }
+
+    private static List<SubTaskWire> openSubTasks(final List<MappingRecord> records) {
+        // Append order is the snapshot order: for a repeated sub-task id
+        // the latest record wins.
+        final Map<String, String> latest = new LinkedHashMap<>();
+        for (final MappingRecord record : records) {
+            latest.put(record.subTaskId(), record.subTaskTitle());
+        }
+        return latest.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(entry -> new SubTaskWire(entry.getKey(), entry.getValue()))
+                .toList();
+    }
+
+    private static void send(final HttpExchange exchange, final int status) throws IOException {
+        exchange.sendResponseHeaders(status, -1);
+        exchange.close();
+    }
+
+    private static void send(final HttpExchange exchange, final int status, final byte[] body)
+            throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, body.length);
+        final OutputStream out = exchange.getResponseBody();
+        out.write(body);
+        out.close();
+        exchange.close();
+    }
+
+    // Wire shape of the state response; component order is the JSON
+    // field order.
+    record StateWire(String policy, List<SubTaskWire> subTasks) {
+    }
+
+    record SubTaskWire(String id, String title) {
+    }
+}

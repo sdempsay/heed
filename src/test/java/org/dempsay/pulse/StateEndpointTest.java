@@ -1,0 +1,175 @@
+package org.dempsay.pulse;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+import java.net.InetAddress;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Objects;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+import org.dempsay.aether.api.store.AetherResourceStore;
+import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
+import org.dempsay.utils.exceptional.api.ExceptionalResponse;
+
+/**
+ * Tests for {@link StateEndpoint}: the JSON contract, sub-task
+ * snapshot dedup, and central API-key enforcement (TODO item 7,
+ * PRD 5.2, 5.3).
+ *
+ * <p>The scheduler clock is fixed at Monday 2026-12-07 22:45Z
+ * (16:45 Chicago, inside working hours); the seeded active event at
+ * 21:00Z leaves 105 minutes of active presence, so the policy is
+ * {@code ask}.
+ *
+ * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
+ * @since 1.0.0
+ */
+public class StateEndpointTest {
+
+    private static final ZoneId ZONE = ZoneId.of("America/Chicago");
+    private static final ObjectMapper MAPPER = new ObjectMapper();
+
+    private AetherPresenceEventStore events;
+    private AetherCheckInEntryStore entries;
+    private AetherMappingRecordStore mappings;
+    private HttpAdapter adapter;
+
+    /**
+     * Starts the adapter over fresh in-memory stores with a fixed
+     * scheduler clock.
+     *
+     * @since 1.0.0
+     */
+    @Before
+    public void setUp() {
+        events = new AetherPresenceEventStore(new InMemoryAetherResourceStore<>());
+        entries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
+        mappings = new AetherMappingRecordStore(new InMemoryAetherResourceStore<>());
+        final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
+                InetAddress.getLoopbackAddress(),
+                0,
+                WorkingHours.defaults(),
+                HeedConfig.DEFAULT_OLLAMA_URL,
+                "test-api-key",
+                HeedConfig.DEFAULT_IDLE_THRESHOLD,
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+        assertTrue(started.wasNoError());
+        adapter = started.response();
+        adapter.createContext("/state", new StateEndpoint(
+                events,
+                entries,
+                mappings,
+                new Scheduler(WorkingHours.defaults()),
+                Clock.fixed(Instant.parse("2026-12-07T22:45:00Z"), ZoneOffset.UTC)));
+    }
+
+    /**
+     * Stops the adapter after each test.
+     *
+     * @since 1.0.0
+     */
+    @After
+    public void tearDown() {
+        adapter.close();
+    }
+
+    /**
+     * Returns the policy and the open sub-tasks sorted by id.
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void returnsPolicyAndSubTasksSortedById() throws Exception {
+        appendEvent(PresenceEventType.ACTIVE, "evt-1", "2026-12-07T21:00:00Z");
+        appendMapping("map-1", "entry-1", "ST-2", "Second task");
+        appendMapping("map-2", "entry-1", "ST-1", "First task");
+        appendMapping("map-3", "entry-2", "ST-3", "Third task");
+
+        final HttpResponse<String> response = get("test-api-key");
+        assertEquals(200, response.statusCode());
+
+        final JsonNode body = MAPPER.readTree(response.body());
+        assertEquals("ask", body.get("policy").asText());
+        final JsonNode subTasks = body.get("subTasks");
+        assertEquals(3, subTasks.size());
+        assertEquals("ST-1", subTasks.get(0).get("id").asText());
+        assertEquals("First task", subTasks.get(0).get("title").asText());
+        assertEquals("ST-2", subTasks.get(1).get("id").asText());
+        assertEquals("ST-3", subTasks.get(2).get("id").asText());
+    }
+
+    /**
+     * A repeated sub-task id appears once with the latest snapshot's
+     * title (FR-7: snapshots at mapping time, latest wins).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void latestSnapshotWinsForRepeatedSubTaskId() throws Exception {
+        appendMapping("map-1", "entry-1", "ST-1", "First title");
+        appendMapping("map-2", "entry-2", "ST-1", "Updated title");
+
+        final HttpResponse<String> response = get("test-api-key");
+        assertEquals(200, response.statusCode());
+
+        final JsonNode body = MAPPER.readTree(response.body());
+        final JsonNode subTasks = body.get("subTasks");
+        assertEquals(1, subTasks.size());
+        assertEquals("ST-1", subTasks.get(0).get("id").asText());
+        assertEquals("Updated title", subTasks.get(0).get("title").asText());
+    }
+
+    /**
+     * Requests without a valid API key are rejected with 401 before the
+     * handler runs.
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void requiresApiKey() throws Exception {
+        assertEquals(401, get(null).statusCode());
+        assertEquals(401, get("wrong-key").statusCode());
+        assertEquals(200, get("test-api-key").statusCode());
+    }
+
+    private void appendEvent(final PresenceEventType type, final String id,
+            final String timestamp) {
+        final ExceptionalResponse<PresenceEvent> appended = events.append(new PresenceEvent(
+                id, type, Instant.parse(timestamp), ZONE));
+        assertTrue(appended.wasNoError());
+    }
+
+    private void appendMapping(final String id, final String entryId,
+            final String subTaskId, final String subTaskTitle) {
+        final ExceptionalResponse<MappingRecord> appended = mappings.append(new MappingRecord(
+                id, entryId, subTaskId, subTaskTitle, Instant.parse("2026-12-07T22:00:00Z")));
+        assertTrue(appended.wasNoError());
+    }
+
+    private HttpResponse<String> get(final String apiKey) throws Exception {
+        final HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(
+                "http://" + adapter.address().getHostString()
+                        + ":" + adapter.address().getPort() + "/state"))
+                .GET();
+        if (Objects.nonNull(apiKey)) {
+            builder.header(ApiKeys.HEADER, apiKey);
+        }
+        return HttpClient.newHttpClient()
+                .send(builder.build(), HttpResponse.BodyHandlers.ofString());
+    }
+}

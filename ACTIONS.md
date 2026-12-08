@@ -3,6 +3,55 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-07 — TODO item 7: scheduler and prompt policy
+
+- Added `PromptPolicy` (ASK/QUIET/AWAY_RECOVERY with lowercase
+  hyphenated `wire()` values) and `Scheduler`: pure policy computation
+  (PRD 5.2, FR-1, FR-2, FR-8, FR-9). Order of evaluation: no events or
+  latest IDLE/LOCKED → quiet; return from away → away-recovery; outside
+  working hours → quiet; else cadence of 45 min active presence since
+  the last check-in → ask or quiet.
+- Cadence counts active presence on the event timeline, not wall clock:
+  ACTIVE intervals are clipped to `[since, studioNow]`, so an interval
+  straddling the last check-in still counts after clipping (an early
+  draft skipped whole intervals starting before `since` — caught while
+  writing `clipsActiveIntervalStraddlingCheckIn` and fixed with the
+  `activeSlice` helper). `since` is the latest check-in timestamp, else
+  the first observed event.
+- Away recovery (FR-2): an ACTIVE or WOKE event after a LOCKED gap of
+  more than 30 min, not covered by a check-in at or after the return,
+  yields away-recovery. It is an active-machine prompt, so it applies at
+  any hour including weekends (FR-9). The away threshold is strict:
+  exactly 30 min does not trigger it.
+- Working hours: window start inclusive, end exclusive; weekends skipped
+  per the configured days set.
+- Added `StateEndpoint`: `GET /state` (PRD 5.2, 5.3) returning
+  `{"policy": ..., "subTasks": [{"id", "title"}]}`. Open sub-tasks come
+  from mapping-record snapshots — deduped by sub-task id with the latest
+  snapshot winning, sorted by id (FR-7). A store read failure answers
+  500. Documents the agent poll contract: `POLL_INTERVAL` 60 s, backoff
+  from 60 s doubling to `BACKOFF_MAX` 10 min while unreachable.
+- Assumptions (non-interactive run): away = LOCKED events; sub-tasks
+  derived from `MappingRecordStore.findAll()` only — no SP/Jira client
+  until items 11–12; the full away-recovery flow (input lull, one-tap
+  replies) is item 8, so item 7 only needs the policy outcome; endpoint
+  registration lives in tests since there is no Main class yet; the
+  store-failure-500 path is not endpoint-tested (not in the agreed test
+  list and hard to exercise without try/finally).
+- Added `SchedulerTest` (18 tests: each policy outcome, cadence
+  boundary 45 vs 44 min, active-only counting, clipping at the
+  check-in, cadence reset, away-recovery on ACTIVE and WOKE returns,
+  exact-threshold gap, check-in covering the away window, any-hour
+  weekend away-recovery, working-hours boundaries 08:00 inclusive /
+  17:00 exclusive, Saturday skip, out-of-order events) and
+  `StateEndpointTest` (3 tests: JSON contract with sub-tasks sorted by
+  id, latest snapshot wins for a repeated sub-task id, 401 without a
+  valid key).
+- `mvn -q verify`: green — 47 tests, 0 failures; checkstyle passes.
+- Checked off TODO item 7; committing only this item's files
+  (PromptPolicy, Scheduler, StateEndpoint, SchedulerTest,
+  StateEndpointTest, TODO.md, ACTIONS.md).
+
 ## 2026-12-07 — TODO item 6: check-in entries endpoint
 
 - Added `CheckInEntriesEndpoint`: `POST /entries` handler for a single
