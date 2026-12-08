@@ -85,7 +85,7 @@ public class HeedStoreTest {
                 "entry-1", T0, ZONE, "morning focus",
                 T0.minusSeconds(3600), T0,
                 List.of(new SubTaskSplit("st-1", Duration.ofMinutes(45))),
-                null);
+                null, true);
 
         final ExceptionalResponse<CheckInEntry> appended = entries.append(entry);
         assertTrue(appended.wasNoError());

@@ -59,6 +59,7 @@ public final class StateEndpoint implements HttpHandler {
     private final PromptReplyStore replies;
     private final Scheduler scheduler;
     private final Clock clock;
+    private final OllamaClient ollama;
 
     /**
      * Creates an endpoint reading through the given store ports.
@@ -69,6 +70,7 @@ public final class StateEndpoint implements HttpHandler {
      * @param replies one-tap reply store to read through
      * @param scheduler policy scheduler deciding the prompt policy
      * @param clock clock supplying the current instant
+     * @param ollama client phrasing the prompt when one is due
      * @since 1.0.0
      */
     public StateEndpoint(final PresenceEventStore events,
@@ -76,13 +78,15 @@ public final class StateEndpoint implements HttpHandler {
             final MappingRecordStore mappings,
             final PromptReplyStore replies,
             final Scheduler scheduler,
-            final Clock clock) {
+            final Clock clock,
+            final OllamaClient ollama) {
         this.events = Objects.requireNonNull(events, "events");
         this.entries = Objects.requireNonNull(entries, "entries");
         this.mappings = Objects.requireNonNull(mappings, "mappings");
         this.replies = Objects.requireNonNull(replies, "replies");
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.ollama = Objects.requireNonNull(ollama, "ollama");
     }
 
     @Override
@@ -118,11 +122,24 @@ public final class StateEndpoint implements HttpHandler {
         send(exchange, 200, rendered.response());
     }
 
-    private static ExceptionalResponse<byte[]> render(final Decision decision,
+    private ExceptionalResponse<byte[]> render(final Decision decision,
             final List<MappingRecord> records) {
+        final List<SubTaskWire> subTasks = openSubTasks(records);
+        // Phrase the prompt only when one is due; Ollama falls back to a
+        // canned prompt on any failure so a prompt is never suppressed.
+        final String prompt = prompt(decision, subTasks);
         return ExceptionalSupplier.of(() -> MAPPER.writeValueAsBytes(
                 new StateWire(decision.policy().wire(), awayWindow(decision),
-                        openSubTasks(records)))).execute();
+                        prompt, subTasks))).execute();
+    }
+
+    private String prompt(final Decision decision, final List<SubTaskWire> subTasks) {
+        if (decision.policy() == PromptPolicy.QUIET) {
+            return null;
+        }
+        final List<String> titles = subTasks.stream().map(SubTaskWire::title).toList();
+        return ollama.phrasePrompt(decision.policy(), titles, decision.awayWindow())
+                .response();
     }
 
     private static AwayWindowWire awayWindow(final Decision decision) {
@@ -162,9 +179,11 @@ public final class StateEndpoint implements HttpHandler {
 
     // Wire shape of the state response; component order is the JSON
     // field order. The away window is omitted unless the policy is
-    // away-recovery (FR-2).
+    // away-recovery (FR-2). The phrased prompt is omitted unless a
+    // prompt is due (ask or away-recovery).
     @JsonInclude(JsonInclude.Include.NON_NULL)
-    record StateWire(String policy, AwayWindowWire awayWindow, List<SubTaskWire> subTasks) {
+    record StateWire(String policy, AwayWindowWire awayWindow, String prompt,
+            List<SubTaskWire> subTasks) {
     }
 
     record AwayWindowWire(String start, String end) {

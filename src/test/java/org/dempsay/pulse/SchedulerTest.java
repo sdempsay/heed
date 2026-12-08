@@ -467,7 +467,7 @@ public class SchedulerTest {
 
     private static CheckInEntry entry(final String timestamp) {
         final Instant at = Instant.parse(timestamp);
-        return new CheckInEntry("entry@" + timestamp, at, ZONE, "", at, at, List.of(), null);
+        return new CheckInEntry("entry@" + timestamp, at, ZONE, "", at, at, List.of(), null, true);
     }
 
     private static PromptReply reply(final ReplyKind kind, final String timestamp) {

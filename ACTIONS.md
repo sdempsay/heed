@@ -3,6 +3,41 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-08 — TODO item 9: Ollama prompt phrasing and reply parsing (FR-4, FR-5)
+
+- New `OllamaClient`: POSTs `{ollamaUrl}/api/chat` (non-streaming) with a
+  short connect + request timeout (`DEFAULT_TIMEOUT` 3 s).
+  `phrasePrompt(policy, subTaskTitles, awayWindow)` never fails — a down,
+  slow, or degraded Ollama falls back to a canned prompt internally, so a
+  slow model never delays or suppresses a prompt. `parseReply(notes)`
+  succeeds only when the reply is a single JSON object; it fails on
+  down/slow/degraded/non-JSON so the caller stores the raw text with
+  `parsed: false` and never drops the entry.
+- `CheckInEntry` gained a 9th (last) component `parsed`; all three
+  construction sites updated explicitly. `EntryWire` stays at 8 fields —
+  `parsed` is service-side only and never rides the wire (Jackson still
+  rejects unknown wire fields with 400).
+- `CheckInEntriesEndpoint` gained an `OllamaClient` argument: validate →
+  skew guard → id dedup → Ollama parse (never drops) → append. Skew and
+  dedup run before the Ollama call, so a down Ollama cannot change the
+  400/dedup semantics; entries are accepted while Ollama is down
+  (FR-4, FR-5).
+- `StateEndpoint` gained an `OllamaClient` argument; `StateWire` gained a
+  `prompt` field (NON_NULL) — phrased via Ollama when the policy is ask or
+  away-recovery, omitted when quiet. Phrasing runs per poll when a prompt
+  is due (POLL_INTERVAL 60 s, bounded by the timeout).
+- Tests: new `StubOllama` fake HTTP server (healthy/degraded/slow/down on
+  an ephemeral port); new `OllamaClientTest` (9 cases: phrasing across all
+  four modes incl. the canned away-window prompt, parsing succeeds only
+  when healthy); `CheckInEntriesEndpointTest` +3 (healthy → parsed,
+  degraded → raw text with `parsed: false`, down → accepted with
+  `parsed: false`); `StateEndpointTest` asserts the phrased prompt is
+  present for ask/away-recovery and absent for quiet. All 82 tests green
+  (`mvn -q verify`).
+- Item 9 persists no separate structured-record store — the re-parse sweep
+  (item 10) decides where structured records live without altering the
+  append-only originals (recorded in PRD-update.md).
+
 ## 2026-12-08 — TODO item 8: away-recovery flow (FR-2)
 
 - `Scheduler.decision(studioNow, events, entries, replies)` now returns a

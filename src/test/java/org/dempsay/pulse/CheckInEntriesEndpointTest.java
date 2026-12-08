@@ -14,6 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -27,9 +28,9 @@ import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
  * Tests for {@link CheckInEntriesEndpoint}: split entries, entries
- * without a sub-task mapping, correction append, id dedup, and the
+ * without a sub-task mapping, correction append, id dedup, the
  * derived-elapsed contract (TODO item 6, FR-3, FR-6, FR-11, FR-12,
- * FR-14).
+ * FR-14), and the Ollama parse flag (TODO item 9, FR-4, FR-5).
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -38,16 +39,25 @@ public class CheckInEntriesEndpointTest {
 
     private static final ZoneId ZONE = ZoneId.of("America/Chicago");
 
+    /** Timeout keeping the stubbed Ollama calls from ever stalling a test. */
+    private static final Duration OLLAMA_TIMEOUT = Duration.ofSeconds(3);
+
     private AetherCheckInEntryStore store;
     private HttpAdapter adapter;
+    private StubOllama ollama;
+
+    /** Adapters and stubs a test created beyond the shared ones. */
+    private final List<AutoCloseable> extras = new ArrayList<>();
 
     /**
-     * Starts the adapter over a fresh in-memory entry store.
+     * Starts the adapter over a fresh in-memory entry store with a
+     * healthy stubbed Ollama.
      *
      * @since 1.0.0
      */
     @Before
-    public void setUp() {
+    public void setUp() throws Exception {
+        ollama = StubOllama.start(StubOllama.Mode.HEALTHY);
         final AetherResourceStore<CheckInEntry> entryStore = new InMemoryAetherResourceStore<>();
         store = new AetherCheckInEntryStore(entryStore);
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
@@ -63,17 +73,22 @@ public class CheckInEntriesEndpointTest {
         adapter = started.response();
         adapter.createContext("/entries", new CheckInEntriesEndpoint(store,
                 Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC),
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                new OllamaClient(ollama.url(), "test-model", OLLAMA_TIMEOUT)));
     }
 
     /**
-     * Stops the adapter after each test.
+     * Stops the adapter and every stub after each test.
      *
      * @since 1.0.0
      */
     @After
-    public void tearDown() {
+    public void tearDown() throws Exception {
         adapter.close();
+        ollama.close();
+        for (final AutoCloseable extra : extras) {
+            extra.close();
+        }
     }
 
     /**
@@ -333,7 +348,8 @@ public class CheckInEntriesEndpointTest {
         final HttpAdapter skewedAdapter = started.response();
         skewedAdapter.createContext("/entries", new CheckInEntriesEndpoint(skewedStore,
                 Clock.fixed(Instant.parse("2026-12-07T15:00:00Z"), ZoneOffset.UTC),
-                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                new OllamaClient(ollama.url(), "test-model", OLLAMA_TIMEOUT)));
         try {
             // windowEnd beyond now + maxClockSkew.
             assertEquals(400, postTo(skewedAdapter, """
@@ -376,6 +392,101 @@ public class CheckInEntriesEndpointTest {
         } finally {
             skewedAdapter.close();
         }
+    }
+
+    /**
+     * A healthy Ollama whose reply is a JSON object stores the entry
+     * parsed (FR-4).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void healthyOllamaStoresEntryParsed() throws Exception {
+        assertEquals(200, post(entryJson("entry-parsed", "morning focus"), "test-api-key"));
+
+        final ExceptionalResponse<List<CheckInEntry>> all = store.findAll();
+        assertTrue(all.wasNoError());
+        assertEquals(1, all.response().size());
+        assertEquals("morning focus", all.response().get(0).notes());
+        assertTrue(all.response().get(0).parsed());
+    }
+
+    /**
+     * A degraded Ollama whose reply is not a JSON object stores the raw
+     * text with parsed false, never dropping the entry (FR-4).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void degradedOllamaStoresEntryUnparsed() throws Exception {
+        final StubOllama degraded = StubOllama.start(StubOllama.Mode.DEGRADED);
+        extras.add(degraded);
+        final HttpAdapter degradedAdapter = adapterOver(
+                new OllamaClient(degraded.url(), "test-model", OLLAMA_TIMEOUT));
+        extras.add(degradedAdapter);
+
+        assertEquals(200, postTo(degradedAdapter,
+                entryJson("entry-degraded", "chatty reply"), "test-api-key"));
+
+        final ExceptionalResponse<List<CheckInEntry>> all = store.findAll();
+        assertTrue(all.wasNoError());
+        assertEquals(1, all.response().size());
+        assertEquals("chatty reply", all.response().get(0).notes());
+        assertEquals(false, all.response().get(0).parsed());
+    }
+
+    /**
+     * A down Ollama still accepts the entry: the raw text is stored
+     * with parsed false for the re-parse sweep (FR-4, FR-5).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void downOllamaStillAcceptsEntryUnparsed() throws Exception {
+        final StubOllama down = StubOllama.down();
+        final HttpAdapter downAdapter = adapterOver(
+                new OllamaClient(down.url(), "test-model", OLLAMA_TIMEOUT));
+        extras.add(downAdapter);
+
+        assertEquals(200, postTo(downAdapter,
+                entryJson("entry-down", "offline answer"), "test-api-key"));
+
+        final ExceptionalResponse<List<CheckInEntry>> all = store.findAll();
+        assertTrue(all.wasNoError());
+        assertEquals(1, all.response().size());
+        assertEquals("offline answer", all.response().get(0).notes());
+        assertEquals(false, all.response().get(0).parsed());
+    }
+
+    private HttpAdapter adapterOver(final OllamaClient ollamaClient) {
+        final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
+                InetAddress.getLoopbackAddress(),
+                0,
+                WorkingHours.defaults(),
+                HeedConfig.DEFAULT_OLLAMA_URL,
+                "test-api-key",
+                HeedConfig.DEFAULT_IDLE_THRESHOLD,
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
+                HeedConfig.DEFAULT_INPUT_LULL));
+        assertTrue(started.wasNoError());
+        final HttpAdapter target = started.response();
+        target.createContext("/entries", new CheckInEntriesEndpoint(store,
+                Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC),
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW, ollamaClient));
+        return target;
+    }
+
+    private static String entryJson(final String id, final String notes) {
+        return """
+                {
+                  "id": "%s",
+                  "timestamp": "2026-12-07T14:45:00Z",
+                  "zone": "America/Chicago",
+                  "notes": "%s",
+                  "windowStart": "2026-12-07T14:00:00Z",
+                  "windowEnd": "2026-12-07T14:45:00Z"
+                }
+                """.formatted(id, notes);
     }
 
     private int post(final String body, final String apiKey) throws Exception {

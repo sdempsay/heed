@@ -14,6 +14,11 @@ import java.util.Objects;
  * {@code correctsId} references the original entry id (FR-6) — original
  * entries are never edited or deleted.
  *
+ * <p>Notes are parsed by Ollama into structured records; when the model
+ * is unreachable, slow, or returns an unparseable reply, the raw text is
+ * stored with {@code parsed} false and never dropped (FR-4, FR-5), so a
+ * re-parse sweep can structure it once Ollama is back.
+ *
  * @param id unique entry id
  * @param timestamp UTC instant of the check-in
  * @param zone zone in which the check-in happened
@@ -22,6 +27,8 @@ import java.util.Objects;
  * @param windowEnd end of the presence window the entry covers
  * @param splits sub-task allocations within the window; may be empty
  * @param correctsId id of the entry being corrected, or {@code null}
+ * @param parsed whether Ollama parsed the notes into a structured
+ *     record; false when the raw text awaits the re-parse sweep
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
  */
@@ -33,7 +40,8 @@ public record CheckInEntry(
         Instant windowStart,
         Instant windowEnd,
         List<SubTaskSplit> splits,
-        String correctsId) {
+        String correctsId,
+        boolean parsed) {
 
     public CheckInEntry {
         Objects.requireNonNull(id, "id");

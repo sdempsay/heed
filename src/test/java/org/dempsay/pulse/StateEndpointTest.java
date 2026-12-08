@@ -9,6 +9,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
@@ -44,20 +45,25 @@ public class StateEndpointTest {
     private static final ZoneId ZONE = ZoneId.of("America/Chicago");
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
+    /** Timeout keeping the stubbed Ollama calls from ever stalling a test. */
+    private static final Duration OLLAMA_TIMEOUT = Duration.ofSeconds(3);
+
     private AetherPresenceEventStore events;
     private AetherCheckInEntryStore entries;
     private AetherMappingRecordStore mappings;
     private AetherPromptReplyStore replies;
     private HttpAdapter adapter;
+    private StubOllama ollama;
 
     /**
      * Starts the adapter over fresh in-memory stores with a fixed
-     * scheduler clock.
+     * scheduler clock and a healthy stubbed Ollama.
      *
      * @since 1.0.0
      */
     @Before
-    public void setUp() {
+    public void setUp() throws Exception {
+        ollama = StubOllama.start(StubOllama.Mode.HEALTHY);
         events = new AetherPresenceEventStore(new InMemoryAetherResourceStore<>());
         entries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
         mappings = new AetherMappingRecordStore(new InMemoryAetherResourceStore<>());
@@ -79,17 +85,19 @@ public class StateEndpointTest {
                 mappings,
                 replies,
                 new Scheduler(WorkingHours.defaults(), HeedConfig.DEFAULT_INPUT_LULL),
-                Clock.fixed(Instant.parse("2026-12-07T22:45:00Z"), ZoneOffset.UTC)));
+                Clock.fixed(Instant.parse("2026-12-07T22:45:00Z"), ZoneOffset.UTC),
+                new OllamaClient(ollama.url(), "test-model", OLLAMA_TIMEOUT)));
     }
 
     /**
-     * Stops the adapter after each test.
+     * Stops the adapter and the stubbed Ollama after each test.
      *
      * @since 1.0.0
      */
     @After
-    public void tearDown() {
+    public void tearDown() throws Exception {
         adapter.close();
+        ollama.close();
     }
 
     /**
@@ -109,6 +117,8 @@ public class StateEndpointTest {
 
         final JsonNode body = MAPPER.readTree(response.body());
         assertEquals("ask", body.get("policy").asText());
+        // A prompt is due for ask: the phrased prompt rides along.
+        assertEquals(StubOllama.PHRASED_PROMPT, body.get("prompt").asText());
         final JsonNode subTasks = body.get("subTasks");
         assertEquals(3, subTasks.size());
         assertEquals("ST-1", subTasks.get(0).get("id").asText());
@@ -169,9 +179,28 @@ public class StateEndpointTest {
 
         final JsonNode body = MAPPER.readTree(response.body());
         assertEquals("away-recovery", body.get("policy").asText());
+        // A prompt is due for away-recovery: the recovery question is
+        // phrased, not suppressed.
+        assertEquals(StubOllama.PHRASED_PROMPT, body.get("prompt").asText());
         final JsonNode awayWindow = body.get("awayWindow");
         assertEquals("2026-12-07T21:00:00Z", awayWindow.get("start").asText());
         assertEquals("2026-12-07T21:35:00Z", awayWindow.get("end").asText());
+    }
+
+    /**
+     * With no observed events the policy is quiet and no prompt is
+     * phrased or sent (FR-1).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void omitsPromptWhenQuiet() throws Exception {
+        final HttpResponse<String> response = get("test-api-key");
+        assertEquals(200, response.statusCode());
+
+        final JsonNode body = MAPPER.readTree(response.body());
+        assertEquals("quiet", body.get("policy").asText());
+        assertEquals(false, body.has("prompt"));
     }
 
     /**
