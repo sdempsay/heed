@@ -51,3 +51,5 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 ## Housekeeping
 
 - [ ] Untrack `target/` build artifacts (41 files tracked since the baseline commit) and add a `.gitignore` for it (found during the TODO 2 code review, 2026-12-07).
+- [ ] Restore the dropped tests: multiple sub-task splits, correction-append, and negative split minutes rejected (dropped during the item-3 Aether follow-up, 2026-12-07).
+- [ ] Rename the Maven coordinates and Java package from pulse-check to heed (drift noted in the item-3 follow-up, 2026-12-07).
