@@ -3,6 +3,41 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-07 — TODO item 6: check-in entries endpoint
+
+- Added `CheckInEntriesEndpoint`: `POST /entries` handler for a single
+  check-in record (PRD 5.3), modeled on `PresenceEventsEndpoint`. Parses
+  the JSON body with Jackson into a string-typed wire record
+  (`EntryWire`/`SplitWire`) so a bad id/timestamp/zone/minutes fails
+  parsing (400) instead of binding half-converted.
+- Elapsed contract (FR-3): there is no elapsed field on the wire — the
+  endpoint stores the presence window and elapsed derives from it
+  (`Duration.between(windowStart, windowEnd)`); Jackson's unknown-field
+  rejection means a posted `elapsedMinutes` fails with 400. Window
+  bounds are validated through the existing `PresenceWindow` constructor
+  (end ≥ start).
+- Splits (FR-14): `splits` is optional; absent means an empty list, so
+  entries with no sub-task mapping are accepted (FR-11). Negative
+  minutes are rejected by the `SubTaskSplit` constructor (400).
+- Corrections (FR-6): a posted `correctsId` is stored on the new entry;
+  the original is never edited — the append-only port has no update path.
+- Dedup (FR-12): the entry id is looked up via `findById` before append;
+  a known id is a silent no-op so offline flushes never double-count.
+  Auth (401) is inherited from `HttpAdapter.createContext`.
+- Bug caught by the tests on the first run: the dedup guard was written
+  `known.response().isEmpty() || append(...)`, which short-circuits to
+  true exactly when the id is unknown — nothing was ever appended. Fixed
+  to an explicit known-id no-op before appending.
+- Added `CheckInEntriesEndpointTest` (6 tests, real HttpClient over
+  loopback against the in-memory Aether store): split entry with derived
+  elapsed, entry without splits, correction append leaving the original
+  intact, replay-twice dedup, 401 without a valid key, and 400 on
+  malformed input including a user-supplied elapsed field.
+- `mvn -q verify`: green — 26 tests, 0 failures; checkstyle passes.
+- Checked off TODO item 6; committing only this item's files
+  (CheckInEntriesEndpoint, CheckInEntriesEndpointTest, TODO.md,
+  ACTIONS.md).
+
 ## 2026-12-07 — TODO item 3: domain model and store ports
 
 - Finished the item-3 implementation (files were already drafted; this pass
