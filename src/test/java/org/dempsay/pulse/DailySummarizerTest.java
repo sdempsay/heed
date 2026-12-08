@@ -344,6 +344,47 @@ public class DailySummarizerTest {
         assertTrue(posts.findAll().response().isEmpty());
     }
 
+    /**
+     * With Jira unconfigured (a null catalog), the job derives the
+     * known sub-tasks from the mapping history itself: the latest
+     * mappedAt wins per sub-task, and splits outside the history are
+     * unmatched work (TODO item 19 follow-up).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void nullCatalogDerivesSubTasksFromMappingHistory() {
+        assertTrue(mappings.append(new MappingRecord("map-1", "seed-1", "st-1",
+                "Old title", Instant.parse("2026-12-01T15:00:00Z"))).wasNoError());
+        assertTrue(mappings.append(new MappingRecord("map-2", "seed-2", "st-1",
+                "Current title", Instant.parse("2026-12-05T15:00:00Z"))).wasNoError());
+        assertTrue(entries.append(entry("e1", "2026-12-04T18:00:00Z",
+                List.of(new SubTaskSplit("st-1", Duration.ofMinutes(30)),
+                        new SubTaskSplit("st-9", Duration.ofMinutes(10))))).wasNoError());
+        final DailySummarizer noJira = new DailySummarizer(entries, mappings, null,
+                summaries, posts, WorkingHours.defaults(), CLOCK);
+
+        final ExceptionalResponse<Integer> ran = noJira.summarize();
+        assertTrue(ran.wasNoError());
+        // Both 2026-12-04 and 2026-12-05 are owed up to yesterday.
+        assertEquals(Integer.valueOf(2), ran.response());
+
+        // The st-1 split mapped with the latest-mappedAt title; the
+        // st-9 split is outside the history, so the entry is unmatched
+        // work batched into its day's post.
+        final ExceptionalResponse<List<MappingRecord>> mapped = mappings.findAll();
+        assertTrue(mapped.wasNoError());
+        assertEquals(3, mapped.response().size());
+        final MappingRecord e1 = findByEntry(mapped.response(), "e1");
+        assertEquals("st-1", e1.subTaskId());
+        assertEquals("Current title", e1.subTaskTitle());
+
+        final ExceptionalResponse<List<UnmatchedPost>> stored = posts.findAll();
+        assertTrue(stored.wasNoError());
+        assertEquals(1, stored.response().size());
+        assertEquals(List.of("e1"), stored.response().get(0).entryIds());
+    }
+
     private CheckInEntry entry(final String id, final String timestamp,
             final List<SubTaskSplit> splits) {
         final Instant at = Instant.parse(timestamp);

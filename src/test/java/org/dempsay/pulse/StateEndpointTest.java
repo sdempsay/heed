@@ -50,6 +50,7 @@ public class StateEndpointTest {
 
     private AetherPresenceEventStore events;
     private AetherCheckInEntryStore entries;
+    private AetherMappingRecordStore mappings;
     private FakeSubTaskCatalog catalog;
     private AetherPromptReplyStore replies;
     private HttpAdapter adapter;
@@ -66,6 +67,7 @@ public class StateEndpointTest {
         ollama = StubOllama.start(StubOllama.Mode.HEALTHY);
         events = new AetherPresenceEventStore(new InMemoryAetherResourceStore<>());
         entries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
+        mappings = new AetherMappingRecordStore(new InMemoryAetherResourceStore<>());
         catalog = new FakeSubTaskCatalog();
         replies = new AetherPromptReplyStore(new InMemoryAetherResourceStore<>());
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
@@ -79,14 +81,20 @@ public class StateEndpointTest {
                 HeedConfig.DEFAULT_INPUT_LULL));
         assertTrue(started.wasNoError());
         adapter = started.response();
-        adapter.createContext("/state", new StateEndpoint(
+        adapter.createContext("/state", stateEndpoint(catalog));
+    }
+
+    private StateEndpoint stateEndpoint(final SubTaskCatalog jira) {
+        return new StateEndpoint(
                 events,
                 entries,
-                catalog,
+                mappings,
+                jira,
                 replies,
-                new Scheduler(WorkingHours.defaults(), HeedConfig.DEFAULT_INPUT_LULL),
-                Clock.fixed(Instant.parse("2026-12-07T22:45:00Z"), ZoneOffset.UTC),
-                new OllamaClient(ollama.url(), "test-model", OLLAMA_TIMEOUT)));
+                new StateEndpoint.Runtime(
+                        new Scheduler(WorkingHours.defaults(), HeedConfig.DEFAULT_INPUT_LULL),
+                        Clock.fixed(Instant.parse("2026-12-07T22:45:00Z"), ZoneOffset.UTC),
+                        new OllamaClient(ollama.url(), "test-model", OLLAMA_TIMEOUT)));
     }
 
     /**
@@ -150,15 +158,75 @@ public class StateEndpointTest {
     }
 
     /**
-     * A catalog read failure answers 500 (TODO item 19), as when Jira
-     * is unreachable.
+     * A configured-but-failing catalog never fails the state poll: with
+     * no list read successfully yet, the sub-task field is omitted
+     * (TODO item 19 follow-up).
      *
      * @since 1.0.0
      */
     @Test
-    public void catalogReadFailureAnswers500() throws Exception {
+    public void catalogReadFailureOmitsSubTasks() throws Exception {
         catalog.fail();
-        assertEquals(500, get("test-api-key").statusCode());
+        final HttpResponse<String> response = get("test-api-key");
+        assertEquals(200, response.statusCode());
+
+        final JsonNode body = MAPPER.readTree(response.body());
+        assertEquals(false, body.has("subTasks"));
+    }
+
+    /**
+     * A configured-but-failing catalog serves the last list read
+     * successfully while Jira stays down (TODO item 19 follow-up).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void catalogReadFailureServesLastGood() throws Exception {
+        catalog.seed(new SubTask("ST-1", "Current title"));
+        // Prime the last-good list with a healthy poll.
+        assertEquals(200, get("test-api-key").statusCode());
+        catalog.fail();
+
+        final HttpResponse<String> response = get("test-api-key");
+        assertEquals(200, response.statusCode());
+
+        final JsonNode body = MAPPER.readTree(response.body());
+        final JsonNode subTasks = body.get("subTasks");
+        assertEquals(1, subTasks.size());
+        assertEquals("ST-1", subTasks.get(0).get("id").asText());
+        assertEquals("Current title", subTasks.get(0).get("title").asText());
+    }
+
+    /**
+     * With Jira unconfigured (a null catalog), the endpoint falls back
+     * to the mapping-record history: the latest record per sub-task id
+     * wins, sorted by id (TODO item 19 follow-up).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void unconfiguredJiraFallsBackToMappingHistory() throws Exception {
+        assertTrue(mappings.append(new MappingRecord("map-1", "entry-1",
+                "ST-1", "Old title", Instant.parse("2026-12-07T10:00:00Z")))
+                .wasNoError());
+        assertTrue(mappings.append(new MappingRecord("map-2", "entry-2",
+                "ST-2", "Second task", Instant.parse("2026-12-07T10:30:00Z")))
+                .wasNoError());
+        assertTrue(mappings.append(new MappingRecord("map-3", "entry-3",
+                "ST-1", "Current title", Instant.parse("2026-12-07T11:00:00Z")))
+                .wasNoError());
+        adapter.createContext("/state-nojira", stateEndpoint(null));
+
+        final HttpResponse<String> response = get("test-api-key", "/state-nojira");
+        assertEquals(200, response.statusCode());
+
+        final JsonNode body = MAPPER.readTree(response.body());
+        final JsonNode subTasks = body.get("subTasks");
+        assertEquals(2, subTasks.size());
+        assertEquals("ST-1", subTasks.get(0).get("id").asText());
+        assertEquals("Current title", subTasks.get(0).get("title").asText());
+        assertEquals("ST-2", subTasks.get(1).get("id").asText());
+        assertEquals("Second task", subTasks.get(1).get("title").asText());
     }
 
     /**
@@ -243,9 +311,14 @@ public class StateEndpointTest {
     }
 
     private HttpResponse<String> get(final String apiKey) throws Exception {
+        return get(apiKey, "/state");
+    }
+
+    private HttpResponse<String> get(final String apiKey, final String path)
+            throws Exception {
         final HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(
                 "http://" + adapter.address().getHostString()
-                        + ":" + adapter.address().getPort() + "/state"))
+                        + ":" + adapter.address().getPort() + path))
                 .GET();
         if (Objects.nonNull(apiKey)) {
             builder.header(ApiKeys.HEADER, apiKey);

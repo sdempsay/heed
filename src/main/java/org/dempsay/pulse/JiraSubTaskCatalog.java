@@ -45,8 +45,9 @@ public final class JiraSubTaskCatalog implements SubTaskCatalog {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    // The open SP sub-tasks: one page of the search is enough for a
-    // personal-scale project.
+    // The open SP sub-tasks, on the current search endpoint (the
+    // deprecated /search was removed on Jira Cloud, CHANGE-2046): one
+    // page of the search is enough for a personal-scale project.
     private static final String SEARCH_JQL =
             "project = SP AND issuetype = \"Sub-task\" AND statusCategory != Done";
 
@@ -74,7 +75,7 @@ public final class JiraSubTaskCatalog implements SubTaskCatalog {
             throw new IllegalArgumentException("timeout must be positive");
         }
         this.searchUrl = (baseUrl.endsWith("/") ? baseUrl : baseUrl + "/")
-                + "rest/api/3/search?jql="
+                + "rest/api/3/search/jql?jql="
                 + URLEncoder.encode(SEARCH_JQL, StandardCharsets.UTF_8)
                 + "&fields=key,summary";
         this.authorization = "Basic " + Base64.getEncoder().encodeToString(
@@ -88,18 +89,28 @@ public final class JiraSubTaskCatalog implements SubTaskCatalog {
      * {@code HEED_JIRA_BASE_URL}, {@code HEED_JIRA_USER}, and
      * {@code HEED_JIRA_API_TOKEN}; they are never committed.
      *
-     * @return the catalog
-     * @throws IllegalArgumentException when any variable is unset
+     * <p>Jira is optional: when all three variables are unset there is
+     * no Jira configuration at all and the method returns
+     * {@code null}, so callers skip the catalog entirely. A partial
+     * configuration is a misconfiguration, not an absence.
+     *
+     * @return the catalog, or null when Jira is unconfigured
+     * @throws IllegalArgumentException when only some of the variables
+     *     are set
      * @since 1.0.0
      */
     public static JiraSubTaskCatalog fromEnvironment() {
         final String baseUrl = System.getenv("HEED_JIRA_BASE_URL");
         final String user = System.getenv("HEED_JIRA_USER");
         final String apiToken = System.getenv("HEED_JIRA_API_TOKEN");
+        if (Objects.isNull(baseUrl) && Objects.isNull(user) && Objects.isNull(apiToken)) {
+            // Unconfigured: callers run without a catalog.
+            return null;
+        }
         if (Objects.isNull(baseUrl) || Objects.isNull(user) || Objects.isNull(apiToken)) {
             throw new IllegalArgumentException(
                     "HEED_JIRA_BASE_URL, HEED_JIRA_USER, and HEED_JIRA_API_TOKEN"
-                    + " must all be set");
+                    + " must all be set or all be unset");
         }
         return new JiraSubTaskCatalog(baseUrl, user, apiToken, DEFAULT_TIMEOUT);
     }

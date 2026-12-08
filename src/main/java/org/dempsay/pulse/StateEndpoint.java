@@ -5,8 +5,11 @@ import java.io.OutputStream;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -33,7 +36,11 @@ import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
  *
  * <p>Open sub-tasks come from the {@link SubTaskCatalog} port — a
  * read-only Jira client in production, a fake in tests — sorted by id
- * for a stable response. A catalog read failure answers 500.
+ * for a stable response. Jira is optional: a null catalog means Jira is
+ * unconfigured, and the endpoint then falls back to the mapping-record
+ * history. A configured-but-failing catalog never fails the state
+ * poll: the last list read successfully is served, else the field is
+ * omitted, and the failure is logged.
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -53,38 +60,49 @@ public final class StateEndpoint implements HttpHandler {
 
     private final PresenceEventStore events;
     private final CheckInEntryStore entries;
+    private final MappingRecordStore mappings;
     private final SubTaskCatalog catalog;
     private final PromptReplyStore replies;
     private final Scheduler scheduler;
     private final Clock clock;
     private final OllamaClient ollama;
 
+    // The last list read successfully from the catalog, served while a
+    // configured-but-failing Jira stays down.
+    private final AtomicReference<List<SubTask>> lastGood = new AtomicReference<>();
+
     /**
      * Creates an endpoint reading through the given store ports.
      *
      * @param events presence-event store to read through
      * @param entries check-in entry store to read through
-     * @param catalog sub-task catalog to read the known sub-tasks from
+     * @param mappings mapping-record store to read through; also the
+     *     sub-task source while Jira is unconfigured
+     * @param catalog sub-task catalog to read the known sub-tasks from,
+     *     or null when Jira is unconfigured
      * @param replies one-tap reply store to read through
-     * @param scheduler policy scheduler deciding the prompt policy
-     * @param clock clock supplying the current instant
-     * @param ollama client phrasing the prompt when one is due
+     * @param runtime scheduler, clock, and Ollama collaborators
      * @since 1.0.0
      */
     public StateEndpoint(final PresenceEventStore events,
             final CheckInEntryStore entries,
+            final MappingRecordStore mappings,
             final SubTaskCatalog catalog,
             final PromptReplyStore replies,
-            final Scheduler scheduler,
-            final Clock clock,
-            final OllamaClient ollama) {
+            final Runtime runtime) {
         this.events = Objects.requireNonNull(events, "events");
         this.entries = Objects.requireNonNull(entries, "entries");
-        this.catalog = Objects.requireNonNull(catalog, "catalog");
+        this.mappings = Objects.requireNonNull(mappings, "mappings");
+        this.catalog = catalog;
         this.replies = Objects.requireNonNull(replies, "replies");
-        this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
-        this.clock = Objects.requireNonNull(clock, "clock");
-        this.ollama = Objects.requireNonNull(ollama, "ollama");
+        final Runtime configured = Objects.requireNonNull(runtime, "runtime");
+        this.scheduler = Objects.requireNonNull(configured.scheduler(), "scheduler");
+        this.clock = Objects.requireNonNull(configured.clock(), "clock");
+        this.ollama = Objects.requireNonNull(configured.ollama(), "ollama");
+    }
+
+    /** Runtime collaborators used by the state policy. */
+    public record Runtime(Scheduler scheduler, Clock clock, OllamaClient ollama) {
     }
 
     @Override
@@ -99,10 +117,26 @@ public final class StateEndpoint implements HttpHandler {
             send(exchange, 500);
             return;
         }
-        final ExceptionalResponse<List<SubTask>> catalogued = catalog.findAll();
-        if (catalogued.wasError()) {
-            send(exchange, 500);
-            return;
+        final List<SubTask> subTasks;
+        if (Objects.isNull(catalog)) {
+            // Jira is unconfigured: the mapping history is the sub-task
+            // source, as it was before the catalog existed.
+            final ExceptionalResponse<List<MappingRecord>> mapped = mappings.findAll();
+            if (mapped.wasError()) {
+                send(exchange, 500);
+                return;
+            }
+            subTasks = openMappedSubTasks(mapped.response());
+        } else {
+            final ExceptionalResponse<List<SubTask>> catalogued = catalog.findAll();
+            if (catalogued.wasError()) {
+                // A configured-but-failing Jira never fails the state
+                // poll: serve the last good list, else omit the field.
+                subTasks = lastGood.get();
+            } else {
+                lastGood.set(catalogued.response());
+                subTasks = catalogued.response();
+            }
         }
         final ExceptionalResponse<List<PromptReply>> replied = replies.findAll();
         if (replied.wasError()) {
@@ -112,7 +146,7 @@ public final class StateEndpoint implements HttpHandler {
         final ExceptionalResponse<byte[]> rendered = render(
                 scheduler.decision(clock.instant(), observed.response(),
                         recorded.response(), replied.response()),
-                catalogued.response());
+                subTasks);
         if (rendered.wasError()) {
             send(exchange, 500);
             return;
@@ -121,21 +155,25 @@ public final class StateEndpoint implements HttpHandler {
     }
 
     private ExceptionalResponse<byte[]> render(final Decision decision,
-            final List<SubTask> catalogued) {
-        final List<SubTask> subTasks = openSubTasks(catalogued);
+            final List<SubTask> subTasks) {
+        final List<SubTask> sorted = Objects.isNull(subTasks)
+                ? null
+                : openSubTasks(subTasks);
         // Phrase the prompt only when one is due; Ollama falls back to a
         // canned prompt on any failure so a prompt is never suppressed.
-        final String prompt = prompt(decision, subTasks);
+        final String prompt = prompt(decision, sorted);
         return ExceptionalSupplier.of(() -> MAPPER.writeValueAsBytes(
                 new StateWire(decision.policy().wire(), awayWindow(decision),
-                        prompt, subTasks))).execute();
+                        prompt, sorted))).execute();
     }
 
     private String prompt(final Decision decision, final List<SubTask> subTasks) {
         if (decision.policy() == PromptPolicy.QUIET) {
             return null;
         }
-        final List<String> titles = subTasks.stream().map(SubTask::title).toList();
+        final List<String> titles = Objects.isNull(subTasks)
+                ? List.of()
+                : subTasks.stream().map(SubTask::title).toList();
         return ollama.phrasePrompt(decision.policy(), titles, decision.awayWindow())
                 .response();
     }
@@ -152,6 +190,20 @@ public final class StateEndpoint implements HttpHandler {
         // response.
         return catalogued.stream()
                 .sorted(Comparator.comparing(SubTask::id))
+                .toList();
+    }
+
+    // The mapping-history fallback for an unconfigured Jira: snapshot
+    // order is append order, so the latest record per sub-task id wins;
+    // sorted by id for a stable response.
+    private static List<SubTask> openMappedSubTasks(final List<MappingRecord> records) {
+        final Map<String, String> latest = new LinkedHashMap<>();
+        for (final MappingRecord record : records) {
+            latest.put(record.subTaskId(), record.subTaskTitle());
+        }
+        return latest.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(entry -> new SubTask(entry.getKey(), entry.getValue()))
                 .toList();
     }
 

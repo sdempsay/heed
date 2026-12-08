@@ -33,12 +33,14 @@ import org.dempsay.utils.exceptional.api.ExceptionalResponse;
  * sub-task catalog comes from the {@link SubTaskCatalog} port — a
  * read-only Jira client in production, a fake in tests — so the job
  * never depends on Jira being reachable to know which sub-tasks
- * exist. An entry whose splits name a sub-task outside the catalog,
- * or an entry with no splits at all, is unmatched work batched into
- * the day's post. Mapping records and the post are appended, never
- * edits (FR-6); a day is watermarked only when every one of its
- * records appended, so a failed day is retried on the next run
- * without duplicating records.
+ * exist. Jira is optional: a null catalog means Jira is unconfigured,
+ * and the job then derives the known sub-tasks from the mapping
+ * history itself. An entry whose splits name a sub-task outside the
+ * catalog, or an entry with no splits at all, is unmatched work
+ * batched into the day's post. Mapping records and the post are
+ * appended, never edits (FR-6); a day is watermarked only when every
+ * one of its records appended, so a failed day is retried on the next
+ * run without duplicating records.
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -58,7 +60,9 @@ public final class DailySummarizer {
      *
      * @param entries check-in entry store holding the day's entries
      * @param mappings store appending the mapping records
-     * @param catalog sub-task catalog holding the known sub-tasks
+     * @param catalog sub-task catalog holding the known sub-tasks, or
+     *     null when Jira is unconfigured — the job then derives the
+     *     known sub-tasks from the mapping history
      * @param summaries store appending the daily watermarks
      * @param posts store appending the no-carrier posts
      * @param workingHours working-hours window supplying the day-boundary zone
@@ -72,7 +76,7 @@ public final class DailySummarizer {
             final Clock clock) {
         this.entries = Objects.requireNonNull(entries, "entries");
         this.mappings = Objects.requireNonNull(mappings, "mappings");
-        this.catalog = Objects.requireNonNull(catalog, "catalog");
+        this.catalog = catalog;
         this.summaries = Objects.requireNonNull(summaries, "summaries");
         this.posts = Objects.requireNonNull(posts, "posts");
         this.workingHours = Objects.requireNonNull(workingHours, "workingHours");
@@ -96,6 +100,17 @@ public final class DailySummarizer {
      * @since 1.0.0
      */
     public ExceptionalResponse<Integer> summarize() {
+        if (Objects.isNull(catalog)) {
+            // Jira unconfigured: no catalog read; summarizeDays takes
+            // the titles from the mapping history itself.
+            return entries.findAll().chain((listener, found) ->
+                    mappings.findAll().chain((ignored, mapped) ->
+                            summaries.findAll().chain((ignored1, watermarks) ->
+                                    posts.findAll().chain((ignored2, storedPosts) ->
+                                            ExceptionalResponse.success(summarizeDays(
+                                                    found, mapped, null, watermarks,
+                                                    storedPosts))))));
+        }
         return entries.findAll().chain((listener, found) ->
                 mappings.findAll().chain((ignored, mapped) ->
                         catalog.findAll().chain((ignored1, catalogued) ->
@@ -117,10 +132,25 @@ public final class DailySummarizer {
         }
         // Known sub-task catalog: sub-task id to current title, from
         // the catalog port (PRD 4 read-only mapping). Mapping history
-        // still supplies the retry-dedup keys.
+        // still supplies the retry-dedup keys; with no catalog (Jira
+        // unconfigured) the mapping history is the title source itself,
+        // latest mappedAt winning per sub-task.
         final Map<String, String> titles = new HashMap<>();
-        for (final SubTask subTask : catalogued) {
-            titles.put(subTask.id(), subTask.title());
+        if (Objects.isNull(catalogued)) {
+            // Latest mappedAt wins per sub-task; records arrive in
+            // snapshot (append) order, but mappedAt decides.
+            final Map<String, Instant> latestAt = new HashMap<>();
+            for (final MappingRecord record : mapped) {
+                final Instant at = latestAt.get(record.subTaskId());
+                if (Objects.isNull(at) || record.mappedAt().isAfter(at)) {
+                    latestAt.put(record.subTaskId(), record.mappedAt());
+                    titles.put(record.subTaskId(), record.subTaskTitle());
+                }
+            }
+        } else {
+            for (final SubTask subTask : catalogued) {
+                titles.put(subTask.id(), subTask.title());
+            }
         }
         final Set<String> mappedKeys = new HashSet<>();
         for (final MappingRecord record : mapped) {
