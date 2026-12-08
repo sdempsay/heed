@@ -15,7 +15,14 @@ import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 
+import org.dempsay.aether.api.access.AetherPrincipal;
+import org.dempsay.aether.api.store.AetherAck;
+import org.dempsay.aether.api.store.AetherPersisted;
+import org.dempsay.aether.api.store.AetherResourceMetadata;
+import org.dempsay.aether.api.store.AetherResourceStore;
+import org.dempsay.aether.api.store.UpdateOptions;
 import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
+import org.dempsay.utils.exceptional.api.ExceptionalListener;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
@@ -224,6 +231,134 @@ public class DailySummarizerTest {
         assertTrue(ran.wasNoError());
         assertEquals(Integer.valueOf(0), ran.response());
         assertTrue(summaries.findAll().response().isEmpty());
+    }
+
+    /**
+     * A failed day stops the pass: when day N's append fails, day N+1
+     * is not summarized ahead of it, and the next run retries from the
+     * failed day (Peyton review of d3acfbe, blocking fix #2).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void failedDayStopsThePassAndIsRetried() {
+        assertTrue(mappings.append(new MappingRecord("map-seed", "seed-entry", "st-1",
+                "Focus work", Instant.parse("2026-12-01T15:00:00Z"))).wasNoError());
+        assertTrue(entries.append(entry("e1", "2026-12-04T18:00:00Z",
+                List.of(new SubTaskSplit("st-1", Duration.ofMinutes(30))))).wasNoError());
+        assertTrue(entries.append(entry("e2", "2026-12-05T18:00:00Z",
+                List.of(new SubTaskSplit("st-1", Duration.ofMinutes(45))))).wasNoError());
+
+        // Fail every mapping append for the first run: day 2026-12-04
+        // fails, so the pass must stop and 2026-12-05 must not run.
+        final AetherMappingRecordStore failing = new AetherMappingRecordStore(
+                new AetherResourceStore<MappingRecord>() {
+                    @Override
+                    public ExceptionalResponse<AetherPersisted<MappingRecord>> create(
+                            final ExceptionalListener listener,
+                            final AetherPrincipal principal, final MappingRecord resource) {
+                        return ExceptionalResponse.failure();
+                    }
+
+                    @Override
+                    public ExceptionalResponse<AetherPersisted<MappingRecord>> create(
+                            final ExceptionalListener listener,
+                            final AetherPrincipal principal, final MappingRecord resource,
+                            final String id) {
+                        return ExceptionalResponse.failure();
+                    }
+
+                    @Override
+                    public ExceptionalResponse<AetherPersisted<MappingRecord>> read(
+                            final ExceptionalListener listener,
+                            final AetherPrincipal principal, final String id) {
+                        return ExceptionalResponse.failure();
+                    }
+
+                    @Override
+                    public ExceptionalResponse<List<AetherPersisted<MappingRecord>>> list(
+                            final ExceptionalListener listener,
+                            final AetherPrincipal principal) {
+                        // The catalog must be non-empty or no mapping
+                        // append is ever attempted and nothing fails.
+                        final Instant seeded = Instant.parse("2026-12-01T15:00:00Z");
+                        final AetherResourceMetadata metadata = new AetherResourceMetadata() {
+                            @Override
+                            public String id() {
+                                return "map-seed";
+                            }
+
+                            @Override
+                            public Instant createdAt() {
+                                return seeded;
+                            }
+
+                            @Override
+                            public Instant updatedAt() {
+                                return seeded;
+                            }
+
+                            @Override
+                            public String version() {
+                                return "1";
+                            }
+
+                            @Override
+                            public String createdBy() {
+                                return "heed";
+                            }
+
+                            @Override
+                            public String updatedBy() {
+                                return "heed";
+                            }
+                        };
+                        return ExceptionalResponse.success(List.of(new AetherPersisted<>() {
+                            @Override
+                            public AetherResourceMetadata metadata() {
+                                return metadata;
+                            }
+
+                            @Override
+                            public MappingRecord resource() {
+                                return new MappingRecord("map-seed", "seed-entry", "st-1",
+                                        "Focus work", seeded);
+                            }
+                        }));
+                    }
+
+                    @Override
+                    public ExceptionalResponse<AetherPersisted<MappingRecord>> update(
+                            final ExceptionalListener listener,
+                            final AetherPrincipal principal, final String id,
+                            final MappingRecord resource, final String version,
+                            final UpdateOptions options) {
+                        return ExceptionalResponse.failure();
+                    }
+
+                    @Override
+                    public ExceptionalResponse<AetherAck> delete(
+                            final ExceptionalListener listener,
+                            final AetherPrincipal principal, final String id) {
+                        return ExceptionalResponse.failure();
+                    }
+                });
+        final DailySummarizer failingJob = new DailySummarizer(entries, failing,
+                summaries, posts, WorkingHours.defaults(), CLOCK);
+
+        final ExceptionalResponse<Integer> first = failingJob.summarize();
+        assertTrue(first.wasNoError());
+        // Both days have entries that map, so both fail on the forced
+        // append failure; the pass stops at the first failed day and
+        // leaves no watermark at all.
+        assertEquals(Integer.valueOf(0), first.response());
+        assertTrue(summaries.findAll().response().isEmpty());
+
+        // The healthy job retries from the same point and succeeds.
+        final ExceptionalResponse<Integer> retry = summarizer.summarize();
+        assertTrue(retry.wasNoError());
+        assertEquals(Integer.valueOf(2), retry.response());
+        assertEquals(2, summaries.findAll().response().size());
     }
 
     private CheckInEntry entry(final String id, final String timestamp,

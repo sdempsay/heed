@@ -79,8 +79,9 @@ public final class DailySummarizer {
      * <p>Summarizes every owed day — from the day after the latest
      * watermark (or, bootstrapping, the day of the oldest entry) up to
      * yesterday in the working-hours zone. Per-record append failures
-     * never abort the pass: the failed day is left unwatermarked and
-     * retried on the next run; store read failures travel as failure
+     * stop the pass at the failed day: the failed day is left
+     * unwatermarked and retried on the next run, and no later day is
+     * summarized ahead of it; store read failures travel as failure
      * responses.
      *
      * @return success wrapping the number of days this pass
@@ -117,9 +118,13 @@ public final class DailySummarizer {
         }
         int days = 0;
         for (LocalDate day = first; day.isBefore(today); day = day.plusDays(1)) {
-            if (summarizeDay(day, entriesFor(day, found), latest, mappedKeys, storedPosts)) {
-                days++;
+            if (!summarizeDay(day, entriesFor(day, found), latest, mappedKeys, storedPosts)) {
+                // Stop at the first failed day: a later day must not
+                // overtake it, or the failed day is lost for good.
+                // The next run retries from the same point.
+                break;
             }
+            days++;
         }
         return days;
     }
