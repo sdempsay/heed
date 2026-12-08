@@ -74,6 +74,27 @@ public class HeedStoreTest {
     }
 
     /**
+     * Retires a presence event through the port: the retired event
+     * comes back, it is gone from the store afterwards, and retiring an
+     * unknown id is a failure (FR-15 archiving).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void presenceEventRetireRemovesEventAndRejectsUnknownId() {
+        final PresenceEvent event = new PresenceEvent(
+                "evt-1", PresenceEventType.ACTIVE, T0, ZONE);
+        assertTrue(presenceEvents.append(event).wasNoError());
+
+        final ExceptionalResponse<PresenceEvent> retired = presenceEvents.retire("evt-1");
+        assertTrue(retired.wasNoError());
+        assertEquals(event, retired.response());
+
+        assertTrue(presenceEvents.findById("evt-1").response().isEmpty());
+        assertTrue(presenceEvents.retire("evt-1").wasError());
+    }
+
+    /**
      * Appends check-in entries and reads them back through the port,
      * including an empty result for a missing id.
      *

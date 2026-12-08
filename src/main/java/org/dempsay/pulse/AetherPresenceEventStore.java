@@ -59,4 +59,11 @@ public final class AetherPresenceEventStore implements PresenceEventStore {
                         .filter(event -> event.id().equals(id))
                         .toList());
     }
+
+    @Override
+    public ExceptionalResponse<PresenceEvent> retire(final String id) {
+        return store.read(IGNORE, PRINCIPAL, id)
+                .chain((listener, persisted) -> store.delete(IGNORE, PRINCIPAL, id)
+                        .then(ignored -> persisted.resource()));
+    }
 }

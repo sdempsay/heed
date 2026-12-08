@@ -7,8 +7,11 @@ import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 /**
  * Append-only store port for {@link PresenceEvent}s.
  *
- * <p>Only append and read paths exist by design; there is no update or
- * delete (FR-6, FR-15 archiving is a later concern).
+ * <p>Append and read are the only paths by design; there is no update
+ * path (FR-6). The single delete path, {@link #retire}, exists only
+ * for FR-15 archiving: raw events aged past the retention window are
+ * retired once they have been rolled into entries. Entries and mapping
+ * records stay append-only in their own stores.
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -41,4 +44,18 @@ public interface PresenceEventStore {
      * @since 1.0.0
      */
     ExceptionalResponse<List<PresenceEvent>> findById(String id);
+
+    /**
+     * Retires a presence event from the store (FR-15 archiving).
+     *
+     * <p>The one delete path on this port: the archiving job retires
+     * raw events aged past the configured retention window, once they
+     * have been rolled into entries. The event is read before it is
+     * removed, so retiring an unknown id is a failure.
+     *
+     * @param id event id to retire
+     * @return success wrapping the retired event, or a failure response
+     * @since 1.0.0
+     */
+    ExceptionalResponse<PresenceEvent> retire(String id);
 }

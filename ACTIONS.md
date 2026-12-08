@@ -3,6 +3,40 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-08 — TODO item 13: presence-event retention/archiving (FR-15)
+
+- Added `retire(String id)` to the `PresenceEventStore` port and
+  `AetherPresenceEventStore` (read-then-delete via Aether; retiring an
+  unknown id is a failure) — the one delete path on the port, and the
+  one carve-out from append-only, existing solely for archiving.
+- Added the `PresenceEventArchiver` job: one pass retires every event
+  strictly older than the retention window (cutoff = `now − retention`),
+  per-event retire failures never abort the pass, a pass is idempotent,
+  and it returns the count retired. Retention is a constructor parameter
+  (`Duration` + `Clock`) — no composition root exists yet to hang config
+  on.
+- Tests: new `PresenceEventArchiverTest` — aged events retired while
+  in-window events stay; entries and mappings remain intact and
+  queryable after a pass; the AC growth case across three passes (aged
+  events retire pass after pass, appends keep working, the store
+  plateaus within the window). `HeedStoreTest` gained a retire case
+  (retired event returns, is gone, unknown id fails).
+- Verification: `mvn install` green on the default JDK (tests,
+  checkstyle, jacoco all pass). `mvn -DskipDocker site` green on JDK
+  21; on the default JDK 26 it fails inside PMD 7.0.0 ("Unsupported
+  class file major version 70"), and `site:stage` fails on the missing
+  `distributionManagement` — both reproduce identically on a clean
+  HEAD, so they are pre-existing environment/config gaps, not
+  actioned here. Flagged to Shawn.
+- Interpretations recorded in PRD-update.md (time-based retention as
+  the proxy for "rolled into entries", retire as the FR-6 carve-out,
+  retention as a job parameter, trigger deferred). Checked off TODO
+  item 13.
+- Committed only this item's files: a concurrent session has
+  in-progress edits in the shared working tree
+  (`StateEndpoint`, `DailySummarizer`, `JiraSubTaskCatalog`) that were
+  left untouched and unstaged.
+
 ## 2026-12-08 — TODO item 19: read-only Jira sub-task catalog (SubTaskCatalog port)
 
 - Added `SubTask` (id, title) as a top-level record and the

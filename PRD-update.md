@@ -3,6 +3,35 @@
 Requirements learned during implementation that are not (yet) reflected in
 PRD.md. Folded back into the PRD at the next revision.
 
+## 2026-12-08 — TODO item 13: presence-event retention/archiving (FR-15)
+
+FR-15 says raw presence events are retired "once they are rolled into
+entries", per configuration. `CheckInEntry` carries no presence-event id
+references (window bounds only; per-event rollout tracking is TODO item
+18, not done), so the implementation picked the following
+interpretations (assumptions stated for review):
+
+- "Rolled into entries" is operationalized as a time-based retention
+  window: an event strictly older than `now − retention` has had its
+  chance to be consumed by the entry, summary, and rollup flows and is
+  retired. The retention window is the configurable knob FR-15 asks
+  for.
+- `retire(String id)` is the one delete path on `PresenceEventStore`,
+  and the one carve-out from append-only (FR-6): the archiving job only
+  ever retires raw presence events. Entries and mapping records live in
+  their own append-only stores and are never edited or retired, so they
+  remain intact and queryable after a pass.
+- Retention is a constructor parameter of the `PresenceEventArchiver`
+  job (`Duration` plus a `Clock`), not a `HeedConfig` field: there is
+  no composition root yet, and `HeedConfig` is consumed as-is by the
+  existing tests. Fold it into config when a wiring point exists.
+- A pass is idempotent (retired events are gone) and a per-event retire
+  failure never aborts the pass — the failed event stays for the next
+  pass, following the `ReparseSweep` precedent.
+- No endpoint or scheduler trigger is wired: the AC requires the job
+  and its test only, matching how the other jobs are exercised until a
+  composition root exists.
+
 ## 2026-12-08 — TODO item 19: read-only Jira sub-task catalog (SubTaskCatalog port)
 
 The PRD says the service maps check-ins to SP sub-tasks and carries the
