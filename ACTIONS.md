@@ -3,6 +3,46 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-08 — TODO item 14: presence sensing and event emission (Swift agent)
+
+- Created the SwiftPM package under `agent/` (library `HeedAgent`,
+  executable `heed-agent`, tests `HeedAgentTests`; swift-tools 6.0,
+  macOS 14+, Swift 6 language mode, no third-party deps) per PRD §7.
+- Wire types per HTTP-CONTRACT.md: `PresenceEventType`
+  (`active`/`idle`/`locked`/`woke`), `PresenceEvent` (uuid `id`, type,
+  ISO-8601 UTC `timestamp` via `HeedISO8601`, `zone` = the Mac's IANA
+  system zone — contract line 21, not "Z"), and `EventsResult`
+  (accepted/duplicates id arrays; rejected items with index, optional
+  id, reason).
+- Sensing: `SystemIdleTimeProvider` takes the min of keyDown and
+  mouseMoved `secondsSinceLastEventType` under `.combinedSessionState`
+  (min = most recent activity) via `CGEventSource` — no Accessibility
+  permission. `SystemPresenceObserver` bridges screen lock/unlock
+  (distributed `com_apple_screenlock_*` notices) and sleep/wake
+  (NSWorkspace notifications).
+- `PresenceMonitor` actor holds the state machine (active/idle/locked):
+  `.start` emits a current-state anchor; `.tick` emits idle past the
+  threshold and active on return, skipping while locked; lock emits
+  `locked` (deduped); unlock emits active/idle per idle time; wake
+  emits `woke` (stays locked if locked); sleep is log-only (no wire
+  type). 401 halts sync per contract; other failures are logged and
+  sensing continues. Offline queuing is item 16, so delivery is
+  immediate with no buffering.
+- Delivery: `EventSending` protocol + `HttpEventSender` (URLSession,
+  `X-Heed-Api-Key`, JSON array body, 10s timeout) and
+  `FileApiKeyProvider` reading `~/.config/heed/config.json` (Keychain
+  is item 16). The committed Java `/events` endpoint currently returns
+  an empty 200 body, so the sender treats an empty 200 as success
+  without per-item detail. Defaults in `HeedDefaults`: base URL
+  `http://10.6.66.221:18765`, idle threshold 900s, tick 30s.
+- Tests (31, all green): wire encoding/decoding against the contract
+  example, monitor state machine with fake idle provider and recording
+  fake sender, HTTP sender over a `URLProtocol` stub (header, body,
+  401/400/5xx classification), and API-key file provider cases.
+- Verification: `swift build` and `swift test` in `agent/` green with
+  no warnings. Checked off TODO item 14; committing only this item's
+  files (`agent/**`, `.gitignore`, `TODO.md`, `ACTIONS.md`).
+
 ## 2026-12-08 — TODO item 13: presence-event retention/archiving (FR-15)
 
 - Added `retire(String id)` to the `PresenceEventStore` port and

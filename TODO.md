@@ -40,7 +40,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 
 ## Mac agent (Swift, macOS 14+ menu-bar app — repo location from item 1)
 
-- [ ] 14. Presence sensing and event emission
+- [x] 14. Presence sensing and event emission
   - AC: Idle time via `CGEventSource` and lock/sleep/wake via NSWorkspace notifications; no Accessibility permission required; emits batched presence events with unique ids and UTC timestamps to `POST /events`; unit-testable sensing logic.
 - [ ] 15. Prompt UI and policy polling
   - AC: Polls `GET /state` at the documented interval with backoff; prompts only when policy says ask **and** the machine is active; prompts surface as native notifications with a quick-reply field, plus a menu-bar badge/popover that holds a pending prompt until answered; idle beyond the configured threshold suppresses prompts (FR-1).
