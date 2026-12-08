@@ -51,5 +51,12 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 ## Housekeeping
 
 - [ ] Untrack `target/` build artifacts (41 files tracked since the baseline commit) and add a `.gitignore` for it (found during the TODO 2 code review, 2026-12-07).
-- [ ] Restore the dropped tests: multiple sub-task splits, correction-append, and negative split minutes rejected (dropped during the item-3 Aether follow-up, 2026-12-07).
+- [ ] Restore the dropped tests: multiple sub-task splits, correction-append, and negative split minutes rejected (dropped during the item-3 Aether follow-up, 2026-12-07). Item-6 endpoint tests now cover multiple splits, correction append, and negative split minutes; confirm and tick.
 - [ ] Rename the Maven coordinates and Java package from pulse-check to heed (drift noted in the item-3 follow-up, 2026-12-07).
+- [ ] Clock-skew guard on `/entries` and `/events` (Peyton review blocker, 2026-12-07): pass Clock + maxClockSkew into both endpoints; reject (400) any entry whose windowEnd or timestamp is later than now + maxClockSkew; add a skewed-entry test. Land as its own commit before item 8. PRD question for Shawn: should the service derive the window from stored presence events instead of trusting agent bounds?
+- [ ] `Aether*Store.findById` (all three) lists the whole store and filters it; endpoints call it once per id — O(n) per event. Use the store's get-by-id if Aether has one, or note for item 13 (Peyton review, 2026-12-07).
+- [ ] Dedup is check-then-append; safe only while HttpServer keeps its default single-thread executor. Add a comment saying so (or rely on Aether create rejecting a duplicate id) (Peyton review, 2026-12-07).
+- [ ] `ApiKeys.isValid`: shared key is always accepted, so revoking one agent's key doesn't lock out a device that also has the shared key. Document that agents should get only per-agent keys; use `MessageDigest.isEqual` for constant-time comparison (Peyton review, 2026-12-07).
+- [ ] Both endpoints accept any HTTP method; a GET reaches the parser and gets a 400. Return 405 for anything other than POST (Peyton review, 2026-12-07).
+- [ ] `CheckInEntry` requires notes non-null, so an entry with no notes gets a 400. Decide whether empty/absent notes should be allowed (a one-tap "in a meeting" reply in item 8 might have none) (Peyton review, 2026-12-07).
+- [ ] `PresenceEventsEndpoint.java` is missing a newline at the end of the file (Peyton review, 2026-12-07).
