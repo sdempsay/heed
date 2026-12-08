@@ -31,4 +31,14 @@ public interface PresenceEventStore {
      * @since 1.0.0
      */
     ExceptionalResponse<List<PresenceEvent>> findAll();
+
+    /**
+     * Returns all stored events with the given id, in append order.
+     *
+     * @param id event id to look up
+     * @return success wrapping the matching events (possibly empty), or a
+     *         failure response
+     * @since 1.0.0
+     */
+    ExceptionalResponse<List<PresenceEvent>> findById(String id);
 }

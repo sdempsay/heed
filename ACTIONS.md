@@ -119,3 +119,32 @@ see TODO.md for what needs doing next.
 - Checked off TODO item 4; committed only this item's files
   (HeedConfig, HttpAdapter, ApiKeys, PresenceWindow, HttpAdapterTest,
   ApiKeysTest, PresenceWindowTest, TODO.md, ACTIONS.md).
+
+## 2026-12-07 — TODO item 5: presence events endpoint
+
+- Added `PresenceEventsEndpoint`: `POST /events` handler for batched
+  presence transitions (FR-9, FR-12). Parses the JSON batch with
+  Jackson into a string-typed wire record (`PresenceEventWire`) so a
+  bad id/type/timestamp/zone fails parsing (400) instead of binding
+  half-converted; type is matched case-insensitively against
+  `PresenceEventType`. Persists through the `PresenceEventStore` port;
+  any store failure answers 500, success answers 200 with no body.
+- Dedup: each event is looked up by its agent-generated id before
+  append; a known id is a silent no-op so offline retries never
+  double-count. No working-hours gating anywhere — events are accepted
+  all day (FR-9). Auth (401) is inherited from
+  `HttpAdapter.createContext`.
+- Extended the `PresenceEventStore` port with `findById` (mirrors
+  `CheckInEntryStore.findById`; empty list for a missing id) and
+  implemented it in `AetherPresenceEventStore` with the same
+  filtered-list pattern.
+- Added `PresenceEventsEndpointTest` (5 tests, real HttpClient over
+  loopback against the in-memory Aether store): batch acceptance,
+  replay-twice dedup (store holds 3, not 6), weekend/all-day
+  acceptance, 401 without a valid key, 400 on malformed batch with
+  nothing stored.
+- `mvn -q verify`: green — 20 tests, 0 failures; checkstyle passes
+  (including the empty wire-record body).
+- Checked off TODO item 5; committing only this item's files
+  (PresenceEventsEndpoint, PresenceEventsEndpointTest,
+  PresenceEventStore, AetherPresenceEventStore, TODO.md, ACTIONS.md).

@@ -15,7 +15,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
   - AC: Models for presence events, check-in entries (supporting multiple sub-tasks with a split), and mapping records (with snapshot fields for sub-task id + title); store ports for each; append-only semantics enforced at the service layer (no update/delete paths); unit tests pass against `aether-store-memory` (FR-6, FR-10, FR-14).
 - [x] 4. API auth and clock handling
   - AC: Shared API-key header required on every endpoint; missing/wrong key yields 401; per-agent keys supported for revocation; all timestamps stored as UTC instants plus zone; presence-window derivation applies a configurable clock-skew guard between agent and Studio clocks, with tests for skewed input.
-- [ ] 5. Presence events endpoint (`POST /events`)
+- [x] 5. Presence events endpoint (`POST /events`)
   - AC: Accepts batched presence transitions (active/idle/locked/woke); each event carries an agent-generated id and is persisted via the store port; resubmitting a known id is a silent no-op (dedup verified by test replaying a batch twice); events are accepted all day, independent of working hours (FR-9).
 - [ ] 6. Check-in entries endpoint (`POST /entries`)
   - AC: Stores timestamp, presence window, elapsed derived from that window (never a user-supplied wall-clock estimate), notes, and sub-task split; accepts entries with no sub-task mapping; correction of an entry appends a new entry referencing the original id (FR-3, FR-6, FR-11, FR-14); tests cover split entries and correction append.

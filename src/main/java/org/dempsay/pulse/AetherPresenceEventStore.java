@@ -50,4 +50,13 @@ public final class AetherPresenceEventStore implements PresenceEventStore {
                         .map(AetherPersisted::resource)
                         .toList());
     }
+
+    @Override
+    public ExceptionalResponse<List<PresenceEvent>> findById(final String id) {
+        return store.list(IGNORE, PRINCIPAL)
+                .then(persisted -> persisted.stream()
+                        .map(AetherPersisted::resource)
+                        .filter(event -> event.id().equals(id))
+                        .toList());
+    }
 }
