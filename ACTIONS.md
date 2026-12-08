@@ -3,6 +3,45 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-08 — TODO item 19: read-only Jira sub-task catalog (SubTaskCatalog port)
+
+- Added `SubTask` (id, title) as a top-level record and the
+  `SubTaskCatalog` port (`findAll()` → `ExceptionalResponse<List<SubTask>>`)
+  hiding the SP sub-task source (PRD 4 read-only mapping).
+- Added `JiraSubTaskCatalog`: the production read-only client — a GET of
+  the sub-task search (`project = SP AND issuetype = "Sub-task" AND
+  statusCategory != Done`, fields `key,summary`) via the JDK HttpClient
+  plus jackson-databind, mirroring `OllamaClient`. No new Maven
+  dependency. Credentials come from `HEED_JIRA_BASE_URL`,
+  `HEED_JIRA_USER`, `HEED_JIRA_API_TOKEN` via `fromEnvironment()` (or an
+  explicit constructor for wiring/tests) — never committed. It never
+  writes to Jira; a non-200 fails the read; 5s default timeout.
+- Added `FakeSubTaskCatalog` (test-only, seedable, fail mode) so the
+  daily job and `/state` are exercised without Jira ever being reachable.
+- Wired `DailySummarizer`: the constructor takes the catalog; each pass
+  chains `catalog.findAll()` and titles mapped splits from the catalog
+  (mapping history still supplies the retry-dedup keys). A catalog read
+  failure fails the whole pass with nothing written, retried next run.
+- Wired `StateEndpoint`: reads the catalog instead of deriving sub-tasks
+  from mapping history; a read failure answers 500; `openSubTasks` is
+  sorted by id for a stable response. `StateEndpoint.SubTaskWire` is
+  removed in favor of top-level `SubTask` (JSON shape unchanged).
+- Tests: new `JiraSubTaskCatalogTest` (local HttpServer stub asserts
+  parse, GET method, Basic auth header, and failure on non-200 — no
+  Jira reachability), new `FakeSubTaskCatalogTest` (seed → findAll,
+  fail → wasError), new daily-job case (catalog failure fails the pass
+  without writes), new `/state` cases (sub-tasks come from the catalog;
+  catalog failure answers 500); existing suites rewired to the catalog.
+  All 100 tests green (`mvn -q verify`).
+- Interpretations recorded in PRD-update.md (env-only credentials, JQL
+  choice, failure semantics). The housekeeping TODO about
+  `StateEndpoint`'s stale-title divergence is superseded — not actioned
+  separately.
+- Checked off TODO item 19; committing only this item's files (SubTask,
+  SubTaskCatalog, JiraSubTaskCatalog, FakeSubTaskCatalog, the two new
+  test classes, DailySummarizer, StateEndpoint, and the three rewired
+  test suites) plus TODO/PRD-update/ACTIONS. Not pushed.
+
 ## 2026-12-08 — TODO item 11: daily summarization and sub-task mapping (FR-11)
 
 - Added `DailySummary` (id, day, summarizedAt) behind `DailySummaryStore` /

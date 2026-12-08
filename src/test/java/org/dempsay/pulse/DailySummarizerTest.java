@@ -18,7 +18,6 @@ import org.junit.Test;
 import org.dempsay.aether.api.access.AetherPrincipal;
 import org.dempsay.aether.api.store.AetherAck;
 import org.dempsay.aether.api.store.AetherPersisted;
-import org.dempsay.aether.api.store.AetherResourceMetadata;
 import org.dempsay.aether.api.store.AetherResourceStore;
 import org.dempsay.aether.api.store.UpdateOptions;
 import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
@@ -46,6 +45,7 @@ public class DailySummarizerTest {
 
     private AetherCheckInEntryStore entries;
     private AetherMappingRecordStore mappings;
+    private FakeSubTaskCatalog catalog;
     private AetherDailySummaryStore summaries;
     private AetherUnmatchedPostStore posts;
     private DailySummarizer summarizer;
@@ -59,9 +59,10 @@ public class DailySummarizerTest {
     public void setUp() {
         entries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
         mappings = new AetherMappingRecordStore(new InMemoryAetherResourceStore<>());
+        catalog = new FakeSubTaskCatalog();
         summaries = new AetherDailySummaryStore(new InMemoryAetherResourceStore<>());
         posts = new AetherUnmatchedPostStore(new InMemoryAetherResourceStore<>());
-        summarizer = new DailySummarizer(entries, mappings, summaries, posts,
+        summarizer = new DailySummarizer(entries, mappings, catalog, summaries, posts,
                 WorkingHours.defaults(), CLOCK);
     }
 
@@ -77,8 +78,9 @@ public class DailySummarizerTest {
         assertTrue(entries.append(entry("e1", "2026-12-03T20:00:00Z",
                 List.of(new SubTaskSplit("st-1", Duration.ofMinutes(30))))).wasNoError());
         assertTrue(entries.append(entry("e2", "2026-12-04T19:00:00Z", List.of())).wasNoError());
-        assertTrue(mappings.append(new MappingRecord("map-seed", "seed-entry", "st-1",
-                "Focus work", Instant.parse("2026-12-01T15:00:00Z"))).wasNoError());
+        // The catalog knows st-1; the job never derives it from
+        // mapping history.
+        catalog.seed(new SubTask("st-1", "Focus work"));
 
         final ExceptionalResponse<Integer> ran = summarizer.summarize();
         assertTrue(ran.wasNoError());
@@ -95,7 +97,7 @@ public class DailySummarizerTest {
         // e2 has no splits and lands in the one post for its day.
         final ExceptionalResponse<List<MappingRecord>> mapped = mappings.findAll();
         assertTrue(mapped.wasNoError());
-        assertEquals(2, mapped.response().size());
+        assertEquals(1, mapped.response().size());
         final MappingRecord e1 = findByEntry(mapped.response(), "e1");
         assertEquals("st-1", e1.subTaskId());
         assertEquals("Focus work", e1.subTaskTitle());
@@ -111,7 +113,7 @@ public class DailySummarizerTest {
         final ExceptionalResponse<Integer> again = summarizer.summarize();
         assertTrue(again.wasNoError());
         assertEquals(Integer.valueOf(0), again.response());
-        assertEquals(2, mappings.findAll().response().size());
+        assertEquals(1, mappings.findAll().response().size());
         assertEquals(1, posts.findAll().response().size());
         assertEquals(3, summaries.findAll().response().size());
     }
@@ -129,6 +131,8 @@ public class DailySummarizerTest {
                 "Focus work", Instant.parse("2026-12-01T15:00:00Z"))).wasNoError());
         assertTrue(entries.append(entry("e1", "2026-12-05T20:00:00Z",
                 List.of(new SubTaskSplit("st-1", Duration.ofMinutes(45))))).wasNoError());
+        // The catalog knows st-1, so e1's split maps with its title.
+        catalog.seed(new SubTask("st-1", "Focus work"));
 
         assertTrue(summarizer.summarize().wasNoError());
 
@@ -161,8 +165,9 @@ public class DailySummarizerTest {
      */
     @Test
     public void batchesUnmatchedWorkIntoOnePostPerDay() {
-        assertTrue(mappings.append(new MappingRecord("map-seed", "seed-entry", "st-1",
-                "Focus work", Instant.parse("2026-12-01T15:00:00Z"))).wasNoError());
+        // The catalog knows st-1; the job never derives it from
+        // mapping history.
+        catalog.seed(new SubTask("st-1", "Focus work"));
         assertTrue(entries.append(entry("u1", "2026-12-04T18:00:00Z", List.of())).wasNoError());
         assertTrue(entries.append(entry("u2", "2026-12-04T19:00:00Z", List.of())).wasNoError());
         assertTrue(entries.append(entry("u3", "2026-12-04T20:00:00Z", List.of())).wasNoError());
@@ -192,7 +197,7 @@ public class DailySummarizerTest {
         // The one known split of u4 still mapped.
         final ExceptionalResponse<List<MappingRecord>> mapped = mappings.findAll();
         assertTrue(mapped.wasNoError());
-        assertEquals(2, mapped.response().size());
+        assertEquals(1, mapped.response().size());
         final MappingRecord u4 = findByEntry(mapped.response(), "u4");
         assertEquals("st-1", u4.subTaskId());
     }
@@ -205,8 +210,6 @@ public class DailySummarizerTest {
      */
     @Test
     public void leavesTodayUnsummarized() {
-        assertTrue(mappings.append(new MappingRecord("map-seed", "seed-entry", "st-1",
-                "Focus work", Instant.parse("2026-12-01T15:00:00Z"))).wasNoError());
         assertTrue(entries.append(entry("e1", "2026-12-06T15:00:00Z",
                 List.of(new SubTaskSplit("st-1", Duration.ofMinutes(30))))).wasNoError());
 
@@ -214,8 +217,8 @@ public class DailySummarizerTest {
         assertTrue(ran.wasNoError());
         assertEquals(Integer.valueOf(0), ran.response());
         assertTrue(summaries.findAll().response().isEmpty());
-        // Only the seed mapping exists: today's entry was not mapped.
-        assertEquals(1, mappings.findAll().response().size());
+        // No mapping exists: today's entry was not mapped.
+        assertTrue(mappings.findAll().response().isEmpty());
         assertTrue(posts.findAll().response().isEmpty());
     }
 
@@ -242,8 +245,9 @@ public class DailySummarizerTest {
      */
     @Test
     public void failedDayStopsThePassAndIsRetried() {
-        assertTrue(mappings.append(new MappingRecord("map-seed", "seed-entry", "st-1",
-                "Focus work", Instant.parse("2026-12-01T15:00:00Z"))).wasNoError());
+        // The catalog knows st-1, so both days' splits attempt an
+        // append against the failing store.
+        catalog.seed(new SubTask("st-1", "Focus work"));
         assertTrue(entries.append(entry("e1", "2026-12-04T18:00:00Z",
                 List.of(new SubTaskSplit("st-1", Duration.ofMinutes(30))))).wasNoError());
         assertTrue(entries.append(entry("e2", "2026-12-05T18:00:00Z",
@@ -279,52 +283,9 @@ public class DailySummarizerTest {
                     public ExceptionalResponse<List<AetherPersisted<MappingRecord>>> list(
                             final ExceptionalListener listener,
                             final AetherPrincipal principal) {
-                        // The catalog must be non-empty or no mapping
-                        // append is ever attempted and nothing fails.
-                        final Instant seeded = Instant.parse("2026-12-01T15:00:00Z");
-                        final AetherResourceMetadata metadata = new AetherResourceMetadata() {
-                            @Override
-                            public String id() {
-                                return "map-seed";
-                            }
-
-                            @Override
-                            public Instant createdAt() {
-                                return seeded;
-                            }
-
-                            @Override
-                            public Instant updatedAt() {
-                                return seeded;
-                            }
-
-                            @Override
-                            public String version() {
-                                return "1";
-                            }
-
-                            @Override
-                            public String createdBy() {
-                                return "heed";
-                            }
-
-                            @Override
-                            public String updatedBy() {
-                                return "heed";
-                            }
-                        };
-                        return ExceptionalResponse.success(List.of(new AetherPersisted<>() {
-                            @Override
-                            public AetherResourceMetadata metadata() {
-                                return metadata;
-                            }
-
-                            @Override
-                            public MappingRecord resource() {
-                                return new MappingRecord("map-seed", "seed-entry", "st-1",
-                                        "Focus work", seeded);
-                            }
-                        }));
+                        // The catalog is the fake and knows st-1; the
+                        // empty history only means no dedup keys.
+                        return ExceptionalResponse.success(List.of());
                     }
 
                     @Override
@@ -344,7 +305,7 @@ public class DailySummarizerTest {
                     }
                 });
         final DailySummarizer failingJob = new DailySummarizer(entries, failing,
-                summaries, posts, WorkingHours.defaults(), CLOCK);
+                catalog, summaries, posts, WorkingHours.defaults(), CLOCK);
 
         final ExceptionalResponse<Integer> first = failingJob.summarize();
         assertTrue(first.wasNoError());
@@ -359,6 +320,28 @@ public class DailySummarizerTest {
         assertTrue(retry.wasNoError());
         assertEquals(Integer.valueOf(2), retry.response());
         assertEquals(2, summaries.findAll().response().size());
+    }
+
+    /**
+     * A catalog read failure fails the whole pass with nothing
+     * written (TODO item 19): no mapping, watermark, or post, and the
+     * day is retried on the next run.
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void catalogReadFailureFailsThePassWithoutWrites() {
+        assertTrue(entries.append(entry("e1", "2026-12-04T18:00:00Z",
+                List.of(new SubTaskSplit("st-1", Duration.ofMinutes(30))))).wasNoError());
+        catalog.seed(new SubTask("st-1", "Focus work"));
+        catalog.fail();
+
+        final ExceptionalResponse<Integer> ran = summarizer.summarize();
+        assertTrue(ran.wasError());
+        // Nothing written: the pass failed before any day was touched.
+        assertTrue(mappings.findAll().response().isEmpty());
+        assertTrue(summaries.findAll().response().isEmpty());
+        assertTrue(posts.findAll().response().isEmpty());
     }
 
     private CheckInEntry entry(final String id, final String timestamp,

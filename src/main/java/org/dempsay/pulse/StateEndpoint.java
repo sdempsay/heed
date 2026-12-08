@@ -4,9 +4,8 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.LinkedHashMap;
+import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
@@ -32,10 +31,9 @@ import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
  * away window the recovery question covers (FR-2); the field is omitted
  * otherwise.
  *
- * <p>Open sub-tasks are those the service knows about: mapping records
- * snapshot the sub-task id and title at mapping time (FR-7), so the list
- * dedupes by sub-task id — the latest snapshot wins — and sorts by id for
- * a stable response. A store read failure answers 500.
+ * <p>Open sub-tasks come from the {@link SubTaskCatalog} port — a
+ * read-only Jira client in production, a fake in tests — sorted by id
+ * for a stable response. A catalog read failure answers 500.
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -55,7 +53,7 @@ public final class StateEndpoint implements HttpHandler {
 
     private final PresenceEventStore events;
     private final CheckInEntryStore entries;
-    private final MappingRecordStore mappings;
+    private final SubTaskCatalog catalog;
     private final PromptReplyStore replies;
     private final Scheduler scheduler;
     private final Clock clock;
@@ -66,7 +64,7 @@ public final class StateEndpoint implements HttpHandler {
      *
      * @param events presence-event store to read through
      * @param entries check-in entry store to read through
-     * @param mappings mapping-record store to read through
+     * @param catalog sub-task catalog to read the known sub-tasks from
      * @param replies one-tap reply store to read through
      * @param scheduler policy scheduler deciding the prompt policy
      * @param clock clock supplying the current instant
@@ -75,14 +73,14 @@ public final class StateEndpoint implements HttpHandler {
      */
     public StateEndpoint(final PresenceEventStore events,
             final CheckInEntryStore entries,
-            final MappingRecordStore mappings,
+            final SubTaskCatalog catalog,
             final PromptReplyStore replies,
             final Scheduler scheduler,
             final Clock clock,
             final OllamaClient ollama) {
         this.events = Objects.requireNonNull(events, "events");
         this.entries = Objects.requireNonNull(entries, "entries");
-        this.mappings = Objects.requireNonNull(mappings, "mappings");
+        this.catalog = Objects.requireNonNull(catalog, "catalog");
         this.replies = Objects.requireNonNull(replies, "replies");
         this.scheduler = Objects.requireNonNull(scheduler, "scheduler");
         this.clock = Objects.requireNonNull(clock, "clock");
@@ -101,8 +99,8 @@ public final class StateEndpoint implements HttpHandler {
             send(exchange, 500);
             return;
         }
-        final ExceptionalResponse<List<MappingRecord>> mapped = mappings.findAll();
-        if (mapped.wasError()) {
+        final ExceptionalResponse<List<SubTask>> catalogued = catalog.findAll();
+        if (catalogued.wasError()) {
             send(exchange, 500);
             return;
         }
@@ -114,7 +112,7 @@ public final class StateEndpoint implements HttpHandler {
         final ExceptionalResponse<byte[]> rendered = render(
                 scheduler.decision(clock.instant(), observed.response(),
                         recorded.response(), replied.response()),
-                mapped.response());
+                catalogued.response());
         if (rendered.wasError()) {
             send(exchange, 500);
             return;
@@ -123,8 +121,8 @@ public final class StateEndpoint implements HttpHandler {
     }
 
     private ExceptionalResponse<byte[]> render(final Decision decision,
-            final List<MappingRecord> records) {
-        final List<SubTaskWire> subTasks = openSubTasks(records);
+            final List<SubTask> catalogued) {
+        final List<SubTask> subTasks = openSubTasks(catalogued);
         // Phrase the prompt only when one is due; Ollama falls back to a
         // canned prompt on any failure so a prompt is never suppressed.
         final String prompt = prompt(decision, subTasks);
@@ -133,11 +131,11 @@ public final class StateEndpoint implements HttpHandler {
                         prompt, subTasks))).execute();
     }
 
-    private String prompt(final Decision decision, final List<SubTaskWire> subTasks) {
+    private String prompt(final Decision decision, final List<SubTask> subTasks) {
         if (decision.policy() == PromptPolicy.QUIET) {
             return null;
         }
-        final List<String> titles = subTasks.stream().map(SubTaskWire::title).toList();
+        final List<String> titles = subTasks.stream().map(SubTask::title).toList();
         return ollama.phrasePrompt(decision.policy(), titles, decision.awayWindow())
                 .response();
     }
@@ -149,16 +147,11 @@ public final class StateEndpoint implements HttpHandler {
                 : new AwayWindowWire(window.start().toString(), window.end().toString());
     }
 
-    private static List<SubTaskWire> openSubTasks(final List<MappingRecord> records) {
-        // Append order is the snapshot order: for a repeated sub-task id
-        // the latest record wins.
-        final Map<String, String> latest = new LinkedHashMap<>();
-        for (final MappingRecord record : records) {
-            latest.put(record.subTaskId(), record.subTaskTitle());
-        }
-        return latest.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .map(entry -> new SubTaskWire(entry.getKey(), entry.getValue()))
+    private static List<SubTask> openSubTasks(final List<SubTask> catalogued) {
+        // The catalog is the source of truth; sort by id for a stable
+        // response.
+        return catalogued.stream()
+                .sorted(Comparator.comparing(SubTask::id))
                 .toList();
     }
 
@@ -183,12 +176,9 @@ public final class StateEndpoint implements HttpHandler {
     // prompt is due (ask or away-recovery).
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record StateWire(String policy, AwayWindowWire awayWindow, String prompt,
-            List<SubTaskWire> subTasks) {
+            List<SubTask> subTasks) {
     }
 
     record AwayWindowWire(String start, String end) {
-    }
-
-    record SubTaskWire(String id, String title) {
     }
 }

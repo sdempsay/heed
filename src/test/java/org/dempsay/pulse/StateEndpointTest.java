@@ -29,8 +29,8 @@ import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
  * Tests for {@link StateEndpoint}: the JSON contract, sub-task
- * snapshot dedup, and central API-key enforcement (TODO item 7,
- * PRD 5.2, 5.3).
+ * catalog listing, and central API-key enforcement (TODO items 7
+ * and 19, PRD 5.2, 5.3).
  *
  * <p>The scheduler clock is fixed at Monday 2026-12-07 22:45Z
  * (16:45 Chicago, inside working hours); the seeded active event at
@@ -50,7 +50,7 @@ public class StateEndpointTest {
 
     private AetherPresenceEventStore events;
     private AetherCheckInEntryStore entries;
-    private AetherMappingRecordStore mappings;
+    private FakeSubTaskCatalog catalog;
     private AetherPromptReplyStore replies;
     private HttpAdapter adapter;
     private StubOllama ollama;
@@ -66,7 +66,7 @@ public class StateEndpointTest {
         ollama = StubOllama.start(StubOllama.Mode.HEALTHY);
         events = new AetherPresenceEventStore(new InMemoryAetherResourceStore<>());
         entries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
-        mappings = new AetherMappingRecordStore(new InMemoryAetherResourceStore<>());
+        catalog = new FakeSubTaskCatalog();
         replies = new AetherPromptReplyStore(new InMemoryAetherResourceStore<>());
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
                 InetAddress.getLoopbackAddress(),
@@ -82,7 +82,7 @@ public class StateEndpointTest {
         adapter.createContext("/state", new StateEndpoint(
                 events,
                 entries,
-                mappings,
+                catalog,
                 replies,
                 new Scheduler(WorkingHours.defaults(), HeedConfig.DEFAULT_INPUT_LULL),
                 Clock.fixed(Instant.parse("2026-12-07T22:45:00Z"), ZoneOffset.UTC),
@@ -108,9 +108,10 @@ public class StateEndpointTest {
     @Test
     public void returnsPolicyAndSubTasksSortedById() throws Exception {
         appendEvent(PresenceEventType.ACTIVE, "evt-1", "2026-12-07T21:00:00Z");
-        appendMapping("map-1", "entry-1", "ST-2", "Second task");
-        appendMapping("map-2", "entry-1", "ST-1", "First task");
-        appendMapping("map-3", "entry-2", "ST-3", "Third task");
+        // The catalog is the source of truth for the sub-tasks.
+        catalog.seed(new SubTask("ST-2", "Second task"));
+        catalog.seed(new SubTask("ST-1", "First task"));
+        catalog.seed(new SubTask("ST-3", "Third task"));
 
         final HttpResponse<String> response = get("test-api-key");
         assertEquals(200, response.statusCode());
@@ -128,15 +129,15 @@ public class StateEndpointTest {
     }
 
     /**
-     * A repeated sub-task id appears once with the latest snapshot's
-     * title (FR-7: snapshots at mapping time, latest wins).
+     * The sub-tasks come from the catalog, not from mapping history
+     * (TODO item 19): the catalog's id and title ride straight
+     * through to the response.
      *
      * @since 1.0.0
      */
     @Test
-    public void latestSnapshotWinsForRepeatedSubTaskId() throws Exception {
-        appendMapping("map-1", "entry-1", "ST-1", "First title");
-        appendMapping("map-2", "entry-2", "ST-1", "Updated title");
+    public void subTasksComeFromTheCatalog() throws Exception {
+        catalog.seed(new SubTask("ST-1", "Current title"));
 
         final HttpResponse<String> response = get("test-api-key");
         assertEquals(200, response.statusCode());
@@ -145,7 +146,19 @@ public class StateEndpointTest {
         final JsonNode subTasks = body.get("subTasks");
         assertEquals(1, subTasks.size());
         assertEquals("ST-1", subTasks.get(0).get("id").asText());
-        assertEquals("Updated title", subTasks.get(0).get("title").asText());
+        assertEquals("Current title", subTasks.get(0).get("title").asText());
+    }
+
+    /**
+     * A catalog read failure answers 500 (TODO item 19), as when Jira
+     * is unreachable.
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void catalogReadFailureAnswers500() throws Exception {
+        catalog.fail();
+        assertEquals(500, get("test-api-key").statusCode());
     }
 
     /**
@@ -226,13 +239,6 @@ public class StateEndpointTest {
             final String timestamp) {
         final ExceptionalResponse<PresenceEvent> appended = events.append(new PresenceEvent(
                 id, type, Instant.parse(timestamp), ZONE));
-        assertTrue(appended.wasNoError());
-    }
-
-    private void appendMapping(final String id, final String entryId,
-            final String subTaskId, final String subTaskTitle) {
-        final ExceptionalResponse<MappingRecord> appended = mappings.append(new MappingRecord(
-                id, entryId, subTaskId, subTaskTitle, Instant.parse("2026-12-07T22:00:00Z")));
         assertTrue(appended.wasNoError());
     }
 

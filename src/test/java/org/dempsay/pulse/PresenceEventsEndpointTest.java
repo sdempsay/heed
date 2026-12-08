@@ -68,6 +68,7 @@ public class PresenceEventsEndpointTest {
                 HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
                 new DailySummarizer(checkInEntries,
                         new AetherMappingRecordStore(new InMemoryAetherResourceStore<>()),
+                        new FakeSubTaskCatalog(),
                         summaries,
                         new AetherUnmatchedPostStore(new InMemoryAetherResourceStore<>()),
                         WorkingHours.defaults(), now)));
@@ -220,6 +221,7 @@ public class PresenceEventsEndpointTest {
                 HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
                 new DailySummarizer(new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>()),
                         new AetherMappingRecordStore(new InMemoryAetherResourceStore<>()),
+                        new FakeSubTaskCatalog(),
                         new AetherDailySummaryStore(new InMemoryAetherResourceStore<>()),
                         new AetherUnmatchedPostStore(new InMemoryAetherResourceStore<>()),
                         WorkingHours.defaults(),

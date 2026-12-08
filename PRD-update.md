@@ -3,6 +3,44 @@
 Requirements learned during implementation that are not (yet) reflected in
 PRD.md. Folded back into the PRD at the next revision.
 
+## 2026-12-08 — TODO item 19: read-only Jira sub-task catalog (SubTaskCatalog port)
+
+The PRD says the service maps check-ins to SP sub-tasks and carries the
+open sub-tasks in `/state`, but leaves the sub-task source open. Shawn
+decided (PRD §4 decision, commit d6ee330): a read-only Jira client
+behind a `SubTaskCatalog` port, a fake for tests, credentials from
+config or environment and never committed, no writes to Jira ever.
+Implementation picked the following interpretations (assumptions
+stated for review):
+
+- The port is `SubTaskCatalog` with a single `findAll()` returning
+  `ExceptionalResponse<List<SubTask>>`; `SubTask` is a top-level
+  record (id, title), replacing `StateEndpoint.SubTaskWire` — the
+  `/state` JSON field order (id, title) is unchanged.
+- Credentials are environment-only: `JiraSubTaskCatalog.fromEnvironment()`
+  reads `HEED_JIRA_BASE_URL`, `HEED_JIRA_USER`, and
+  `HEED_JIRA_API_TOKEN` and fails fast when any is unset. `HeedConfig`
+  stays an 8-component record; an explicit-value constructor exists for
+  wiring and tests. Nothing credential-shaped is committed.
+- No new Maven dependency: the client uses the JDK
+  `java.net.http.HttpClient` plus the existing jackson-databind,
+  mirroring `OllamaClient`'s pattern. (Flagged per the AC: none added.)
+- Search JQL (the PRD names no status values):
+  `project = SP AND issuetype = "Sub-task" AND statusCategory != Done`,
+  one page of results, fields `key,summary` — enough for a
+  personal-scale project. Any non-200 response fails the read; a 5s
+  default timeout keeps a slow Jira from delaying a pass or a poll.
+- Failure semantics: a catalog read failure fails the whole daily pass
+  with nothing written (no mapping, watermark, or post), retried on the
+  next run; `/state` answers 500. The fake (`FakeSubTaskCatalog`,
+  test-only, seedable with a fail mode) lets every test run without
+  Jira being reachable.
+- Known sub-tasks now come from the catalog, superseding the item-11
+  interpretation that titles come from mapping history. Mapping history
+  is still read for the retry-dedup keys (entryId, subTaskId). The
+  housekeeping TODO about `StateEndpoint`'s stale-title divergence is
+  superseded by this work.
+
 ## 2026-12-08 — TODO item 11: daily summarization and sub-task mapping (FR-11)
 
 The PRD says a daily summarization job maps the previous day's hits to SP
