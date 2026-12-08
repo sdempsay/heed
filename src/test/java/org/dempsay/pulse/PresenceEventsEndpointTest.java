@@ -8,7 +8,9 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 
@@ -41,6 +43,8 @@ public class PresenceEventsEndpointTest {
     public void setUp() {
         final AetherResourceStore<PresenceEvent> eventStore = new InMemoryAetherResourceStore<>();
         store = new AetherPresenceEventStore(eventStore);
+        // Fixed clock well after the fixture timestamps so the skew guard
+        // does not reject them; the skew test uses its own adapter.
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
                 InetAddress.getLoopbackAddress(),
                 0,
@@ -51,7 +55,9 @@ public class PresenceEventsEndpointTest {
                 HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
         assertTrue(started.wasNoError());
         adapter = started.response();
-        adapter.createContext("/events", new PresenceEventsEndpoint(store));
+        adapter.createContext("/events", new PresenceEventsEndpoint(store,
+                Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC),
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
     }
 
     /**
@@ -173,10 +179,64 @@ public class PresenceEventsEndpointTest {
         assertTrue(all.response().isEmpty());
     }
 
+    /**
+     * A batch containing an event future-dated beyond the tolerated
+     * clock skew is rejected with 400 and nothing is stored (PRD 5.3).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void rejectsBatchBeyondClockSkew() throws Exception {
+        // Fixed Studio clock: anything after 2026-12-07T15:00:00Z + 5 min
+        // of tolerated skew is agent-clock skew.
+        final AetherResourceStore<PresenceEvent> eventStore = new InMemoryAetherResourceStore<>();
+        final AetherPresenceEventStore skewedStore = new AetherPresenceEventStore(eventStore);
+        final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
+                InetAddress.getLoopbackAddress(),
+                0,
+                WorkingHours.defaults(),
+                HeedConfig.DEFAULT_OLLAMA_URL,
+                "test-api-key",
+                HeedConfig.DEFAULT_IDLE_THRESHOLD,
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+        assertTrue(started.wasNoError());
+        final HttpAdapter skewedAdapter = started.response();
+        skewedAdapter.createContext("/events", new PresenceEventsEndpoint(skewedStore,
+                Clock.fixed(Instant.parse("2026-12-07T15:00:00Z"), ZoneOffset.UTC),
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+        try {
+            // One event beyond now + maxClockSkew rejects the whole batch.
+            assertEquals(400, postTo(skewedAdapter, """
+                    [
+                      {"id": "evt-ok", "type": "active", "timestamp": "2026-12-07T14:58:00Z", "zone": "America/Chicago"},
+                      {"id": "evt-skew", "type": "idle", "timestamp": "2026-12-07T15:06:00Z", "zone": "America/Chicago"}
+                    ]
+                    """, "test-api-key"));
+            // Within tolerance: accepted.
+            assertEquals(200, postTo(skewedAdapter, """
+                    [
+                      {"id": "evt-ok", "type": "active", "timestamp": "2026-12-07T15:04:00Z", "zone": "America/Chicago"}
+                    ]
+                    """, "test-api-key"));
+
+            final ExceptionalResponse<List<PresenceEvent>> all = skewedStore.findAll();
+            assertTrue(all.wasNoError());
+            assertEquals(1, all.response().size());
+            assertEquals("evt-ok", all.response().get(0).id());
+        } finally {
+            skewedAdapter.close();
+        }
+    }
+
     private int post(final String body, final String apiKey) throws Exception {
+        return postTo(adapter, body, apiKey);
+    }
+
+    private int postTo(final HttpAdapter target, final String body, final String apiKey)
+            throws Exception {
         final HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(
-                "http://" + adapter.address().getHostString()
-                        + ":" + adapter.address().getPort() + "/events"))
+                "http://" + target.address().getHostString()
+                        + ":" + target.address().getPort() + "/events"))
                 .POST(HttpRequest.BodyPublishers.ofString(body));
         if (Objects.nonNull(apiKey)) {
             builder.header(ApiKeys.HEADER, apiKey);

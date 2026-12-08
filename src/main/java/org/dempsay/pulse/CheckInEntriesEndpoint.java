@@ -2,6 +2,7 @@ package org.dempsay.pulse;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -26,6 +27,12 @@ import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
  * instead of editing it (FR-6). Ids the store has already seen are
  * dropped silently, so offline retries never double-count (FR-12).
  *
+ * <p>Agent and Studio clocks are independent, so the endpoint applies a
+ * clock-skew guard (PRD 5.3): an entry whose timestamp or window end is
+ * later than {@code studioNow + maxClockSkew} means the agent clock has
+ * run ahead, and the entry is rejected with 400 rather than silently
+ * accepted or clamped.
+ *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
  */
@@ -34,15 +41,22 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final CheckInEntryStore store;
+    private final Clock clock;
+    private final Duration maxClockSkew;
 
     /**
      * Creates an endpoint persisting through the given store port.
      *
      * @param store check-in entry store to append through
+     * @param clock clock supplying the current instant for the skew guard
+     * @param maxClockSkew tolerated deviation between agent and Studio clocks
      * @since 1.0.0
      */
-    public CheckInEntriesEndpoint(final CheckInEntryStore store) {
-        this.store = store;
+    public CheckInEntriesEndpoint(final CheckInEntryStore store,
+            final Clock clock, final Duration maxClockSkew) {
+        this.store = Objects.requireNonNull(store, "store");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.maxClockSkew = Objects.requireNonNull(maxClockSkew, "maxClockSkew");
     }
 
     @Override
@@ -51,6 +65,10 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
                 exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         final ExceptionalResponse<CheckInEntry> parsed = parseEntry(body);
         if (parsed.wasError()) {
+            send(exchange, 400);
+            return;
+        }
+        if (isSkewed(parsed.response())) {
             send(exchange, 400);
             return;
         }
@@ -86,6 +104,20 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
                 window.end(),
                 splits,
                 wire.correctsId());
+    }
+
+    /**
+     * Returns whether the entry's timestamps are later than the Studio
+     * clock plus the tolerated skew, meaning the agent clock has run
+     * ahead (PRD 5.3).
+     *
+     * @param entry parsed entry to check
+     * @return true when the entry is future-dated beyond the tolerance
+     * @since 1.0.0
+     */
+    private boolean isSkewed(final CheckInEntry entry) {
+        final Instant limit = clock.instant().plus(maxClockSkew);
+        return entry.timestamp().isAfter(limit) || entry.windowEnd().isAfter(limit);
     }
 
     private boolean persist(final CheckInEntry entry) {

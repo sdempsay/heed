@@ -9,9 +9,11 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
 
@@ -58,7 +60,9 @@ public class CheckInEntriesEndpointTest {
                 HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
         assertTrue(started.wasNoError());
         adapter = started.response();
-        adapter.createContext("/entries", new CheckInEntriesEndpoint(store));
+        adapter.createContext("/entries", new CheckInEntriesEndpoint(store,
+                Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC),
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
     }
 
     /**
@@ -303,10 +307,84 @@ public class CheckInEntriesEndpointTest {
         assertTrue(all.response().isEmpty());
     }
 
+    /**
+     * An entry future-dated beyond the tolerated clock skew is rejected
+     * with 400 and nothing is stored (PRD 5.3).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void rejectsEntryBeyondClockSkew() throws Exception {
+        // Fixed Studio clock: anything after 2026-12-07T15:00:00Z + 5 min
+        // of tolerated skew is agent-clock skew.
+        final AetherResourceStore<CheckInEntry> entryStore = new InMemoryAetherResourceStore<>();
+        final AetherCheckInEntryStore skewedStore = new AetherCheckInEntryStore(entryStore);
+        final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
+                InetAddress.getLoopbackAddress(),
+                0,
+                WorkingHours.defaults(),
+                HeedConfig.DEFAULT_OLLAMA_URL,
+                "test-api-key",
+                HeedConfig.DEFAULT_IDLE_THRESHOLD,
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+        assertTrue(started.wasNoError());
+        final HttpAdapter skewedAdapter = started.response();
+        skewedAdapter.createContext("/entries", new CheckInEntriesEndpoint(skewedStore,
+                Clock.fixed(Instant.parse("2026-12-07T15:00:00Z"), ZoneOffset.UTC),
+                HeedConfig.DEFAULT_MAX_CLOCK_SKEW));
+        try {
+            // windowEnd beyond now + maxClockSkew.
+            assertEquals(400, postTo(skewedAdapter, """
+                    {
+                      "id": "entry-skew",
+                      "timestamp": "2026-12-07T15:02:00Z",
+                      "zone": "America/Chicago",
+                      "notes": "agent clock ahead",
+                      "windowStart": "2026-12-07T14:30:00Z",
+                      "windowEnd": "2026-12-07T15:06:00Z"
+                    }
+                    """, "test-api-key"));
+            // timestamp beyond now + maxClockSkew.
+            assertEquals(400, postTo(skewedAdapter, """
+                    {
+                      "id": "entry-skew-2",
+                      "timestamp": "2026-12-07T15:06:00Z",
+                      "zone": "America/Chicago",
+                      "notes": "agent clock ahead",
+                      "windowStart": "2026-12-07T14:30:00Z",
+                      "windowEnd": "2026-12-07T15:00:00Z"
+                    }
+                    """, "test-api-key"));
+            // Within tolerance: accepted.
+            assertEquals(200, postTo(skewedAdapter, """
+                    {
+                      "id": "entry-ok",
+                      "timestamp": "2026-12-07T15:04:00Z",
+                      "zone": "America/Chicago",
+                      "notes": "within tolerance",
+                      "windowStart": "2026-12-07T14:30:00Z",
+                      "windowEnd": "2026-12-07T15:04:00Z"
+                    }
+                    """, "test-api-key"));
+
+            final ExceptionalResponse<List<CheckInEntry>> all = skewedStore.findAll();
+            assertTrue(all.wasNoError());
+            assertEquals(1, all.response().size());
+            assertEquals("entry-ok", all.response().get(0).id());
+        } finally {
+            skewedAdapter.close();
+        }
+    }
+
     private int post(final String body, final String apiKey) throws Exception {
+        return postTo(adapter, body, apiKey);
+    }
+
+    private int postTo(final HttpAdapter target, final String body, final String apiKey)
+            throws Exception {
         final HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(
-                "http://" + adapter.address().getHostString()
-                        + ":" + adapter.address().getPort() + "/entries"))
+                "http://" + target.address().getHostString()
+                        + ":" + target.address().getPort() + "/entries"))
                 .POST(HttpRequest.BodyPublishers.ofString(body));
         if (Objects.nonNull(apiKey)) {
             builder.header(ApiKeys.HEADER, apiKey);

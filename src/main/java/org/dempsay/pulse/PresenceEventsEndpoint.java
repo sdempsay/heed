@@ -2,11 +2,14 @@ package org.dempsay.pulse;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
@@ -24,6 +27,12 @@ import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
  * double-count (FR-12). Events are accepted at any hour: presence
  * tracking is not bounded by working hours (FR-9).
  *
+ * <p>Agent and Studio clocks are independent, so the endpoint applies a
+ * clock-skew guard (PRD 5.3): an event whose timestamp is later than
+ * {@code studioNow + maxClockSkew} means the agent clock has run ahead,
+ * and the batch is rejected with 400 rather than silently accepted or
+ * clamped.
+ *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
  */
@@ -32,15 +41,22 @@ public final class PresenceEventsEndpoint implements HttpHandler {
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
     private final PresenceEventStore store;
+    private final Clock clock;
+    private final Duration maxClockSkew;
 
     /**
      * Creates an endpoint persisting through the given store port.
      *
      * @param store presence-event store to append through
+     * @param clock clock supplying the current instant for the skew guard
+     * @param maxClockSkew tolerated deviation between agent and Studio clocks
      * @since 1.0.0
      */
-    public PresenceEventsEndpoint(final PresenceEventStore store) {
-        this.store = store;
+    public PresenceEventsEndpoint(final PresenceEventStore store,
+            final Clock clock, final Duration maxClockSkew) {
+        this.store = Objects.requireNonNull(store, "store");
+        this.clock = Objects.requireNonNull(clock, "clock");
+        this.maxClockSkew = Objects.requireNonNull(maxClockSkew, "maxClockSkew");
     }
 
     @Override
@@ -49,6 +65,10 @@ public final class PresenceEventsEndpoint implements HttpHandler {
                 exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         final ExceptionalResponse<List<PresenceEvent>> parsed = parseBatch(body);
         if (parsed.wasError()) {
+            send(exchange, 400);
+            return;
+        }
+        if (isSkewed(parsed.response())) {
             send(exchange, 400);
             return;
         }
@@ -75,6 +95,20 @@ public final class PresenceEventsEndpoint implements HttpHandler {
                 ZoneId.of(wire.zone()));
     }
 
+    /**
+     * Returns whether any event in the batch is later than the Studio
+     * clock plus the tolerated skew, meaning the agent clock has run
+     * ahead (PRD 5.3).
+     *
+     * @param events parsed batch to check
+     * @return true when any event is future-dated beyond the tolerance
+     * @since 1.0.0
+     */
+    private boolean isSkewed(final List<PresenceEvent> events) {
+        final Instant limit = clock.instant().plus(maxClockSkew);
+        return events.stream().anyMatch(event -> event.timestamp().isAfter(limit));
+    }
+
     private boolean persist(final List<PresenceEvent> events) {
         for (final PresenceEvent event : events) {
             final ExceptionalResponse<List<PresenceEvent>> known = store.findById(event.id());
@@ -99,3 +133,4 @@ public final class PresenceEventsEndpoint implements HttpHandler {
     record PresenceEventWire(String id, String type, String timestamp, String zone) {
     }
 }
+
