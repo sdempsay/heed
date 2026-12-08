@@ -79,3 +79,43 @@ see TODO.md for what needs doing next.
 - Checked off TODO item 2; added a Housekeeping item for the tracked
   `target/` artifacts (41 files, seen by the review's general agent).
 - Committed source, TODO.md, and this log (target/ noise left alone).
+
+## TODO item 4 — API auth and clock handling (2026-12-07)
+
+- Added `maxClockSkew` component to `HeedConfig` with
+  `DEFAULT_MAX_CLOCK_SKEW` (5 min, PRD §5.3); compact constructor
+  null-checks and rejects negative skew. Updated the two existing test
+  constructions in `HttpAdapterTest`; added `rejectsNegativeClockSkew`.
+- Added `org.dempsay.pulse.ApiKeys`: header constant `X-Heed-Api-Key`,
+  shared key plus per-agent keys in a `ConcurrentHashMap`; `isValid`
+  accepts shared or any current agent key; `issueAgentKey` /
+  `revokeAgentKey` support individual revocation without disturbing
+  other agents or the shared key.
+- Added `org.dempsay.pulse.PresenceWindow`: record of start/end
+  instants (end ≥ start enforced); static `derive(events, studioNow,
+  maxClockSkew)` takes the earliest/latest event timestamp and applies
+  the clock-skew guard — an event after `studioNow + maxClockSkew` is
+  rejected with `IllegalArgumentException` rather than clamped (PRD
+  §5.3: agent and Studio clocks are independent; only future deviation
+  beyond tolerance is skew, past events are trusted as reported).
+- Extended `HttpAdapter`: seeds `ApiKeys` from `config.apiKey()`,
+  exposes `apiKeys()`, and adds `createContext(path, handler)` which
+  wraps handlers with the 401 check (missing or wrong key →
+  `sendResponseHeaders(401, -1)`); no try/catch (HttpHandler declares
+  IOException, lambda propagates it).
+- Added `ApiKeysTest` (2 tests) and `PresenceWindowTest` (5 tests:
+  normal derive, over-tolerance skew rejected, within-tolerance
+  trusted, empty events rejected, end-before-start rejected);
+  extended `HttpAdapterTest` with `contextRequiresApiKey` and
+  `revokedAgentKeyIsRejected` driving a real `java.net.http.HttpClient`
+  against the live server (3 → 5 tests).
+- Note: this session was forked; the original session committed the
+  item-3 follow-up (`0ff7a3c`, real Aether store ports + memory-store
+  tests) which added the Aether deps to the pom, so the full build
+  compiles again.
+- `mvn verify`: green — 15 tests, 0 failures (ApiKeysTest,
+  HeedStoreTest, HttpAdapterTest, PresenceWindowTest); checkstyle and
+  jacoco checks pass.
+- Checked off TODO item 4; committed only this item's files
+  (HeedConfig, HttpAdapter, ApiKeys, PresenceWindow, HttpAdapterTest,
+  ApiKeysTest, PresenceWindowTest, TODO.md, ACTIONS.md).
