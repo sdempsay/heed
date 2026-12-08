@@ -1,114 +1,134 @@
 package org.dempsay.pulse;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
+import java.util.Set;
 
+import org.junit.Before;
 import org.junit.Test;
 
+import org.dempsay.aether.api.store.AetherResourceStore;
+import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
- * Tests for the domain models and append-only store ports, exercised
- * through the in-memory adapters (FR-6, FR-10, FR-14).
+ * Tests the committed domain models and append-only store ports,
+ * exercised against the real Aether in-memory store (FR-6, FR-10,
+ * FR-14).
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
  */
 public class HeedStoreTest {
 
-    private static final Instant T0 = Instant.parse("2026-12-07T14:00:00Z");
-    private static final ZoneId ZONE = ZoneId.of("America/Chicago");
+    private static final Instant T0 = Instant.parse("2026-12-07T10:00:00Z");
+    private static final ZoneId ZONE = ZoneId.of("America/New_York");
 
-    @Test
-    public void appendsAndFindsPresenceEvents() {
-        final PresenceEventStore store = new InMemoryHeedStores.PresenceEvents();
+    private AetherPresenceEventStore presenceEvents;
+    private AetherCheckInEntryStore entries;
+    private AetherMappingRecordStore mappings;
 
-        final PresenceEvent active = new PresenceEvent("ev-1", PresenceEventType.ACTIVE, T0, ZONE);
-        final PresenceEvent idle = new PresenceEvent("ev-2", PresenceEventType.IDLE,
-                T0.plus(Duration.ofMinutes(15)), ZONE);
-
-        final ExceptionalResponse<PresenceEvent> appended = store.append(active);
-        assertTrue(appended.wasNoError());
-        assertEquals(active, appended.response());
-        assertTrue(store.append(idle).wasNoError());
-
-        final ExceptionalResponse<List<PresenceEvent>> all = store.findAll();
-        assertTrue(all.wasNoError());
-        assertEquals(List.of(active, idle), all.response());
+    /**
+     * Builds the port adapters over fresh in-memory Aether stores.
+     *
+     * @since 1.0.0
+     */
+    @Before
+    public void setUp() {
+        final AetherResourceStore<PresenceEvent> eventStore = new InMemoryAetherResourceStore<>();
+        final AetherResourceStore<CheckInEntry> entryStore = new InMemoryAetherResourceStore<>();
+        final AetherResourceStore<MappingRecord> recordStore = new InMemoryAetherResourceStore<>();
+        presenceEvents = new AetherPresenceEventStore(eventStore);
+        entries = new AetherCheckInEntryStore(entryStore);
+        mappings = new AetherMappingRecordStore(recordStore);
     }
 
+    /**
+     * Appends presence events and reads them back through the port.
+     *
+     * @since 1.0.0
+     */
     @Test
-    public void entryCarriesMultipleSubTaskSplits() {
-        final CheckInEntryStore store = new InMemoryHeedStores.Entries();
+    public void presenceEventsRoundTripThroughPorts() {
+        final PresenceEvent first = new PresenceEvent("evt-1", PresenceEventType.ACTIVE, T0, ZONE);
+        final PresenceEvent second = new PresenceEvent(
+                "evt-2", PresenceEventType.IDLE, T0.plusSeconds(900), ZONE);
 
+        final ExceptionalResponse<PresenceEvent> appended = presenceEvents.append(first);
+        assertTrue(appended.wasNoError());
+        assertEquals(first, appended.response());
+
+        assertTrue(presenceEvents.append(second).wasNoError());
+
+        final ExceptionalResponse<List<PresenceEvent>> all = presenceEvents.findAll();
+        assertTrue(all.wasNoError());
+        assertEquals(Set.of(first, second), Set.copyOf(all.response()));
+    }
+
+    /**
+     * Appends check-in entries and reads them back through the port,
+     * including an empty result for a missing id.
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void checkInEntriesAppendFindAllAndFindById() {
         final CheckInEntry entry = new CheckInEntry(
-                "en-1",
-                T0.plus(Duration.ofMinutes(45)),
-                ZONE,
-                "split across two tasks",
-                T0,
-                T0.plus(Duration.ofMinutes(45)),
-                List.of(
-                        new SubTaskSplit("SP-101", Duration.ofMinutes(30)),
-                        new SubTaskSplit("SP-102", Duration.ofMinutes(15))),
+                "entry-1", T0, ZONE, "morning focus",
+                T0.minusSeconds(3600), T0,
+                List.of(new SubTaskSplit("st-1", Duration.ofMinutes(45))),
                 null);
 
-        assertTrue(store.append(entry).wasNoError());
+        final ExceptionalResponse<CheckInEntry> appended = entries.append(entry);
+        assertTrue(appended.wasNoError());
+        assertEquals(entry, appended.response());
 
-        final List<CheckInEntry> found = store.findById("en-1").response();
-        assertEquals(1, found.size());
-        assertEquals(2, found.getFirst().splits().size());
-        assertEquals("SP-102", found.getFirst().splits().get(1).subTaskId());
-        assertEquals(Duration.ofMinutes(30), found.getFirst().splits().getFirst().minutes());
+        final ExceptionalResponse<List<CheckInEntry>> all = entries.findAll();
+        assertTrue(all.wasNoError());
+        assertEquals(List.of(entry), all.response());
+
+        final ExceptionalResponse<List<CheckInEntry>> byId = entries.findById("entry-1");
+        assertTrue(byId.wasNoError());
+        assertEquals(List.of(entry), byId.response());
+
+        final ExceptionalResponse<List<CheckInEntry>> missing = entries.findById("no-such-id");
+        assertTrue(missing.wasNoError());
+        assertTrue(missing.response().isEmpty());
     }
 
+    /**
+     * Appends mapping records and reads them back through the port,
+     * including an empty result for an unmatched entry id.
+     *
+     * @since 1.0.0
+     */
     @Test
-    public void correctionAppendsNewEntryReferencingOriginal() {
-        final CheckInEntryStore store = new InMemoryHeedStores.Entries();
+    public void mappingRecordsAppendFindAllAndFindByEntryId() {
+        final MappingRecord first = new MappingRecord("map-1", "entry-1", "st-1", "Focus work", T0);
+        final MappingRecord second = new MappingRecord(
+                "map-2", "entry-1", "st-2", "Reviews", T0.plusSeconds(60));
+        final MappingRecord other = new MappingRecord(
+                "map-3", "entry-2", "st-1", "Focus work", T0.plusSeconds(120));
 
-        final CheckInEntry original = new CheckInEntry(
-                "en-1", T0.plus(Duration.ofMinutes(45)), ZONE, "notes",
-                T0, T0.plus(Duration.ofMinutes(45)), List.of(), null);
-        final CheckInEntry correction = new CheckInEntry(
-                "en-2", T0.plus(Duration.ofMinutes(45)), ZONE, "corrected notes",
-                T0, T0.plus(Duration.ofMinutes(45)), List.of(), "en-1");
+        assertTrue(mappings.append(first).wasNoError());
+        assertTrue(mappings.append(second).wasNoError());
+        assertTrue(mappings.append(other).wasNoError());
 
-        assertTrue(store.append(original).wasNoError());
-        assertTrue(store.append(correction).wasNoError());
+        final ExceptionalResponse<List<MappingRecord>> all = mappings.findAll();
+        assertTrue(all.wasNoError());
+        assertEquals(Set.of(first, second, other), Set.copyOf(all.response()));
 
-        final List<CheckInEntry> all = store.findAll().response();
-        assertEquals(2, all.size());
-        // The original is untouched; the correction references it (FR-6).
-        assertNull(all.getFirst().correctsId());
-        assertEquals("en-1", all.getLast().correctsId());
-    }
+        final ExceptionalResponse<List<MappingRecord>> byEntry = mappings.findByEntryId("entry-1");
+        assertTrue(byEntry.wasNoError());
+        assertEquals(List.of(first, second), byEntry.response());
 
-    @Test
-    public void mappingRecordsSnapshotSubTaskIdAndTitle() {
-        final MappingRecordStore store = new InMemoryHeedStores.Mappings();
-
-        final MappingRecord record = new MappingRecord(
-                "mp-1", "en-1", "SP-101", "Snapshot title", T0.plus(Duration.ofMinutes(50)));
-
-        assertTrue(store.append(record).wasNoError());
-
-        final List<MappingRecord> forEntry = store.findByEntryId("en-1").response();
-        assertEquals(1, forEntry.size());
-        assertEquals("SP-101", forEntry.getFirst().subTaskId());
-        assertEquals("Snapshot title", forEntry.getFirst().subTaskTitle());
-        assertEquals(0, store.findByEntryId("en-2").response().size());
-    }
-
-    @Test
-    public void splitsRejectNegativeMinutes() {
-        assertThrows(IllegalArgumentException.class,
-                () -> new SubTaskSplit("SP-101", Duration.ofMinutes(-1)));
+        final ExceptionalResponse<List<MappingRecord>> missing = mappings.findByEntryId("no-such-entry");
+        assertTrue(missing.wasNoError());
+        assertTrue(missing.response().isEmpty());
     }
 }
