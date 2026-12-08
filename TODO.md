@@ -33,6 +33,8 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
   - AC: Rollup reads the store, maps entries to SP sub-tasks, and lists planned-vs-recorded time plus unplanned time; JSON served at `GET /week`; Markdown report is the pitch artifact; a review/redact step must pass before any rollup leaves the machine (FR-7); tests include an unplanned-time case and redaction gating.
 - [ ] 13. Presence-event retention/archiving (FR-15)
   - AC: Once raw presence events are rolled into entries, an archiving job retires them from the live append-only store per configuration; entries and mappings remain intact and queryable; verified by test showing store growth stops after archiving.
+- [ ] 18. Derive check-in window from stored presence events (Shawn decision, 2026-12-08)
+  - AC: The service computes the check-in window from stored presence events rather than trusting agent-reported bounds; the clock-skew guard stays as a sanity check on incoming timestamps; tests cover window derivation from events and skewed-timestamp rejection.
 
 ## Mac agent (Swift, macOS 14+ menu-bar app — repo location from item 1)
 

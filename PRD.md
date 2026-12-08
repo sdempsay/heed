@@ -134,6 +134,12 @@ Clock: store UTC instants plus the zone; the service owns working-hours
 math. Guard against agent/Studio clock skew when deriving presence
 windows.
 
+Decision (Shawn, 2026-12-08): the check-in window is derived from
+stored presence events, not from agent-reported bounds. The clock-skew
+guard remains as a sanity check on incoming timestamps (reject entries
+whose windowEnd/timestamp is later than now + maxClockSkew), but the
+window itself is computed from the event stream the service has stored.
+
 ## 6. Functional requirements
 
 - FR-1: The agent must not prompt when the machine has been idle beyond
