@@ -65,6 +65,13 @@ the team (and to himself) has no evidence.
 - Native AI on the Mac (all LLM work happens on the Studio)
 - GUI for the Studio service (HTTP API + CLI only)
 
+Decision (Shawn, 2026-12-08): the SP sub-task source is a read-only
+Jira client. It is hidden behind a `SubTaskCatalog` port with a fake
+for tests, so the daily job and `/state` never depend on Jira being
+reachable. Credentials come from config or environment variables and
+are never committed. No writes to Jira, ever. Any new dependency the
+client brings is flagged in the review request.
+
 ## 5. Architecture
 
 Two components, one contract:
