@@ -197,13 +197,16 @@ public final class StateEndpoint implements HttpHandler {
     // order is append order, so the latest record per sub-task id wins;
     // sorted by id for a stable response.
     private static List<SubTask> openMappedSubTasks(final List<MappingRecord> records) {
-        final Map<String, String> latest = new LinkedHashMap<>();
+        final Map<String, MappingRecord> latest = new LinkedHashMap<>();
         for (final MappingRecord record : records) {
-            latest.put(record.subTaskId(), record.subTaskTitle());
+            final MappingRecord previous = latest.get(record.subTaskId());
+            if (Objects.isNull(previous) || record.mappedAt().isAfter(previous.mappedAt())) {
+                latest.put(record.subTaskId(), record);
+            }
         }
-        return latest.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .map(entry -> new SubTask(entry.getKey(), entry.getValue()))
+        return latest.values().stream()
+                .sorted(Comparator.comparing(MappingRecord::subTaskId))
+                .map(record -> new SubTask(record.subTaskId(), record.subTaskTitle()))
                 .toList();
     }
 

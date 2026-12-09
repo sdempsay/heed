@@ -215,6 +215,9 @@ public class StateEndpointTest {
         assertTrue(mappings.append(new MappingRecord("map-3", "entry-3",
                 "ST-1", "Current title", Instant.parse("2026-12-07T11:00:00Z")))
                 .wasNoError());
+        assertTrue(mappings.append(new MappingRecord("map-0", "entry-0",
+                "ST-1", "Stale title", Instant.parse("2026-12-07T09:00:00Z")))
+                .wasNoError());
         adapter.createContext("/state-nojira", stateEndpoint(null));
 
         final HttpResponse<String> response = get("test-api-key", "/state-nojira");
