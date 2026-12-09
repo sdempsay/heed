@@ -22,6 +22,9 @@ import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
  * Handles {@code POST /events}: batched machine-presence transitions
  * reported by the agent (PRD 5.3).
  *
+ * <p>Any method other than POST is answered 405 with an {@code Allow:
+ * POST} header before the body is read or parsed (HTTP contract).
+ *
  * <p>Each event carries an agent-generated id; ids the store has
  * already seen are dropped silently, so offline retries never
  * double-count (FR-12). Events are accepted at any hour: presence
@@ -71,6 +74,13 @@ public final class PresenceEventsEndpoint implements HttpHandler {
 
     @Override
     public void handle(final HttpExchange exchange) throws IOException {
+        // Any method other than POST: 405 with an Allow header, before
+        // the body is read or parsed (HTTP contract).
+        if (!"POST".equals(exchange.getRequestMethod())) {
+            exchange.getResponseHeaders().set("Allow", "POST");
+            send(exchange, 405);
+            return;
+        }
         final String body = new String(
                 exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
         final ExceptionalResponse<List<PresenceEvent>> parsed = parseBatch(body);

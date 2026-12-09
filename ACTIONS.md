@@ -3,6 +3,24 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-09 — Housekeeping: 405 for non-POST methods
+
+- Peyton review item (2026-12-07): both endpoints accepted any HTTP
+  method, so a GET reached the parser and got a 400.
+  `PresenceEventsEndpoint` and `CheckInEntriesEndpoint` now answer any
+  method other than POST with 405 before the body is read or parsed.
+  Per HTTP-CONTRACT.md the response has an empty body and an
+  `Allow: POST` header. The check sits inside each handler, after the
+  adapter's 401 auth wrapper, so authentication still runs first;
+  POST behavior is unchanged. `POST /replies` (added after the review,
+  in TODO item 8) is untouched — the item predates it.
+- Tests: `rejectsNonPostMethodWith405` in both endpoint test classes —
+  an unauthenticated GET is 401, an authenticated GET is 405 with the
+  Allow header and empty body, and nothing is stored.
+- Ticked the TODO item.
+- Verification: `JAVA_HOME="$(/usr/libexec/java_home -v 21)" mvn -q
+  verify` green — 121 tests, 0 failures.
+
 ## 2026-12-09 — Housekeeping: rename Maven coordinates and Java package to heed
 
 - Renamed the project's own coordinates from `org.dempsay.pulse:pulse-check`

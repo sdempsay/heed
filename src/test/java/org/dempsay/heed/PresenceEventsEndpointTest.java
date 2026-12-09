@@ -27,7 +27,8 @@ import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
  * Tests for {@link PresenceEventsEndpoint}: batch acceptance, id
- * dedup, and all-day acceptance (TODO item 5, FR-9, FR-12).
+ * dedup, all-day acceptance, and the non-POST 405 guard (TODO
+ * item 5, FR-9, FR-12).
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -176,6 +177,29 @@ public class PresenceEventsEndpointTest {
     }
 
     /**
+     * Any method other than POST is rejected with 405 before the body
+     * is read or parsed: a GET no longer reaches the parser and gets a
+     * 400. The response carries the contract's {@code Allow} header
+     * and an empty body, and authentication still runs first.
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void rejectsNonPostMethodWith405() throws Exception {
+        // Authentication precedes the method check.
+        assertEquals(401, get(null).statusCode());
+
+        final HttpResponse<String> response = get("test-api-key");
+        assertEquals(405, response.statusCode());
+        assertEquals("POST", response.headers().firstValue("Allow").orElse(""));
+        assertEquals("", response.body());
+
+        final ExceptionalResponse<List<PresenceEvent>> all = store.findAll();
+        assertTrue(all.wasNoError());
+        assertTrue(all.response().isEmpty());
+    }
+
+    /**
      * A batch that fails to parse is rejected with 400 and nothing is
      * stored.
      *
@@ -301,5 +325,17 @@ public class PresenceEventsEndpointTest {
         final HttpResponse<Void> response = HttpClient.newHttpClient()
                 .send(builder.build(), HttpResponse.BodyHandlers.discarding());
         return response.statusCode();
+    }
+
+    private HttpResponse<String> get(final String apiKey) throws Exception {
+        final HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(
+                "http://" + adapter.address().getHostString()
+                        + ":" + adapter.address().getPort() + "/events"))
+                .GET();
+        if (Objects.nonNull(apiKey)) {
+            builder.header(ApiKeys.HEADER, apiKey);
+        }
+        return HttpClient.newHttpClient()
+                .send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 }

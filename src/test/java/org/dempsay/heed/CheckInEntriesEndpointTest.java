@@ -31,7 +31,8 @@ import org.dempsay.utils.exceptional.api.ExceptionalResponse;
  * from stored presence events (TODO item 18, FR-3, PRD 5.3), split
  * entries, entries without a sub-task mapping, correction append, id
  * dedup, the derived-elapsed contract (TODO item 6, FR-3, FR-6, FR-11,
- * FR-12, FR-14), and the Ollama parse flag (TODO item 9, FR-4, FR-5).
+ * FR-12, FR-14), the Ollama parse flag (TODO item 9, FR-4, FR-5), and
+ * the non-POST 405 guard.
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -360,6 +361,29 @@ public class CheckInEntriesEndpointTest {
     }
 
     /**
+     * Any method other than POST is rejected with 405 before the body
+     * is read or parsed: a GET no longer reaches the parser and gets a
+     * 400. The response carries the contract's {@code Allow} header
+     * and an empty body, and authentication still runs first.
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void rejectsNonPostMethodWith405() throws Exception {
+        // Authentication precedes the method check.
+        assertEquals(401, get(null).statusCode());
+
+        final HttpResponse<String> response = get("test-api-key");
+        assertEquals(405, response.statusCode());
+        assertEquals("POST", response.headers().firstValue("Allow").orElse(""));
+        assertEquals("", response.body());
+
+        final ExceptionalResponse<List<CheckInEntry>> all = store.findAll();
+        assertTrue(all.wasNoError());
+        assertTrue(all.response().isEmpty());
+    }
+
+    /**
      * A body that fails to parse or validate is rejected with 400 and
      * nothing is stored — including a user-supplied elapsed field and
      * agent-reported window bounds, which the wire shape does not accept
@@ -617,5 +641,17 @@ public class CheckInEntriesEndpointTest {
         final HttpResponse<Void> response = HttpClient.newHttpClient()
                 .send(builder.build(), HttpResponse.BodyHandlers.discarding());
         return response.statusCode();
+    }
+
+    private HttpResponse<String> get(final String apiKey) throws Exception {
+        final HttpRequest.Builder builder = HttpRequest.newBuilder(URI.create(
+                "http://" + adapter.address().getHostString()
+                        + ":" + adapter.address().getPort() + "/entries"))
+                .GET();
+        if (Objects.nonNull(apiKey)) {
+            builder.header(ApiKeys.HEADER, apiKey);
+        }
+        return HttpClient.newHttpClient()
+                .send(builder.build(), HttpResponse.BodyHandlers.ofString());
     }
 }
