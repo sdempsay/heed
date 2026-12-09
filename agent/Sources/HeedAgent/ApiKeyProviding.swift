@@ -1,4 +1,5 @@
 import Foundation
+import Security
 
 /// Supplies the shared API key sent as `X-Heed-Api-Key` on every request.
 public protocol ApiKeyProviding: Sendable {
@@ -8,50 +9,77 @@ public protocol ApiKeyProviding: Sendable {
 
 /// Why the API key could not be read.
 public enum ApiKeyError: Error {
-    /// The config file does not exist at the expected path.
-    case configMissing(path: String)
+    /// The Keychain has no API key item for the service/account.
+    case keyMissing(service: String, account: String)
 
-    /// The config file exists but could not be read or parsed.
-    case configUnreadable(path: String, underlying: any Error)
+    /// The Keychain refused or failed the lookup (`OSStatus` attached).
+    case keychainUnavailable(status: Int32)
 
-    /// The config file parsed but carries no API key.
-    case keyMissing(path: String)
+    /// The Keychain item exists but is empty or not UTF-8 text.
+    case keyMalformed
 }
 
-/// Reads the API key from `~/.config/heed/config.json`
-/// (`{"apiKey": "..."}`). Keychain storage is a later item; the file
-/// location and shape match the agent's documented config.
-public struct FileApiKeyProvider: ApiKeyProviding {
-    private let configPath: String
+/// Reads one generic-password item from a keychain. Abstracted so key
+/// handling is unit-testable without touching the real Keychain.
+public protocol KeychainReading: Sendable {
+    /// Returns the item's secret bytes, or nil when no item exists. Throws
+    /// `ApiKeyError.keychainUnavailable` for any other failure.
+    func readPassword(service: String, account: String) throws -> Data?
+}
 
-    /// Creates a provider for the default config location, or a custom one
-    /// for tests.
-    public init(configPath: String = NSHomeDirectory() + "/.config/heed/config.json") {
-        self.configPath = configPath
+/// The real login Keychain, read through the Security framework.
+public struct SecurityKeychainReader: KeychainReading {
+    public init() {}
+
+    public func readPassword(service: String, account: String) throws -> Data? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: service,
+            kSecAttrAccount as String: account,
+            kSecReturnData as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+        ]
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &item)
+        switch status {
+        case errSecSuccess:
+            return item as? Data
+        case errSecItemNotFound:
+            return nil
+        default:
+            throw ApiKeyError.keychainUnavailable(status: status)
+        }
+    }
+}
+
+/// Reads the API key from the macOS Keychain. There is deliberately no
+/// plaintext-file fallback: if the Keychain has no key, the lookup fails.
+/// Store it with
+/// `security add-generic-password -s org.dempsay.heed.agent -a api-key -w`.
+public struct KeychainApiKeyProvider: ApiKeyProviding {
+    private let reader: any KeychainReading
+    private let service: String
+    private let account: String
+
+    /// Creates a provider. `reader`, `service`, and `account` are
+    /// injectable for tests.
+    public init(reader: any KeychainReading = SecurityKeychainReader(),
+                service: String = HeedDefaults.keychainService,
+                account: String = HeedDefaults.keychainAccount) {
+        self.reader = reader
+        self.service = service
+        self.account = account
     }
 
     public func apiKey() throws -> String {
-        guard FileManager.default.fileExists(atPath: configPath) else {
-            throw ApiKeyError.configMissing(path: configPath)
+        guard let data = try reader.readPassword(service: service, account: account) else {
+            throw ApiKeyError.keyMissing(service: service, account: account)
         }
-        let data: Data
-        do {
-            data = try Data(contentsOf: URL(fileURLWithPath: configPath))
-        } catch {
-            throw ApiKeyError.configUnreadable(path: configPath, underlying: error)
+        guard let text = String(data: data, encoding: .utf8) else {
+            throw ApiKeyError.keyMalformed
         }
-        struct ConfigFile: Codable {
-            let apiKey: String
-        }
-        let config: ConfigFile
-        do {
-            config = try JSONDecoder().decode(ConfigFile.self, from: data)
-        } catch {
-            throw ApiKeyError.configUnreadable(path: configPath, underlying: error)
-        }
-        guard !config.apiKey.isEmpty else {
-            throw ApiKeyError.keyMissing(path: configPath)
-        }
-        return config.apiKey
+        let key = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !key.isEmpty else { throw ApiKeyError.keyMalformed }
+        return key
     }
 }

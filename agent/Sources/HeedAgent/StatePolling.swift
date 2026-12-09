@@ -117,6 +117,7 @@ public actor StatePoller {
     private let presence: any PresenceReading
     private let idle: any IdleTimeProviding
     private let sink: any PromptReceiving
+    private let sync: (any SyncReporting)?
     private let now: @Sendable () -> Date
     private let sleep: @Sendable (Double) async throws -> Void
     private let logger = Logger(subsystem: HeedDefaults.logSubsystem, category: "state")
@@ -127,13 +128,15 @@ public actor StatePoller {
     private var appliedVersion: String?
 
     /// Creates a poller, loading the cached configuration (or built-in
-    /// defaults when there is none or it is unreadable). The clock and
-    /// sleeper are injectable for tests.
+    /// defaults when there is none or it is unreadable). `sync`, when given,
+    /// hears about reachability and flushes the offline queue on reconnect.
+    /// The clock and sleeper are injectable for tests.
     public init(fetcher: any StateFetching,
                 configStore: any ConfigStoring,
                 presence: any PresenceReading,
                 idle: any IdleTimeProviding,
                 sink: any PromptReceiving,
+                sync: (any SyncReporting)? = nil,
                 backoff: PollBackoff = PollBackoff(),
                 now: @escaping @Sendable () -> Date = { Date() },
                 sleep: @escaping @Sendable (Double) async throws -> Void = {
@@ -144,6 +147,7 @@ public actor StatePoller {
         self.presence = presence
         self.idle = idle
         self.sink = sink
+        self.sync = sync
         self.backoff = backoff
         self.now = now
         self.sleep = sleep
@@ -177,18 +181,28 @@ public actor StatePoller {
         guard !halted else { return Result(outcome: .halted, nextDelaySeconds: 0) }
         let state: StateResponse
         do {
-            state = try await fetcher.fetchState(knownConfigVersion: appliedVersion)
+            var fetched = try await fetcher.fetchState(knownConfigVersion: appliedVersion)
+            applyConfiguration(from: fetched)
+            // On reconnect the offline queue is flushed first; the contract
+            // then wants a fresh /state, since the flushed entries and
+            // replies change the policy.
+            if let sync, await sync.stateReachable(config: appliedConfig) {
+                fetched = try await fetcher.fetchState(knownConfigVersion: appliedVersion)
+                applyConfiguration(from: fetched)
+            }
+            state = fetched
         } catch EventDeliveryError.unauthorized {
             halted = true
             logger.warning("API key rejected (401); state polling halted")
+            await sync?.stateFailed(EventDeliveryError.unauthorized)
             return Result(outcome: .halted, nextDelaySeconds: 0)
         } catch {
             let delay = backoff.recordFailure()
             logger.error("state poll failed (retry in \(delay, privacy: .public)s): \(error.localizedDescription, privacy: .public)")
+            await sync?.stateFailed(error)
             return Result(outcome: .unreachable, nextDelaySeconds: delay)
         }
         let delay = backoff.recordSuccess()
-        applyConfiguration(from: state)
 
         let presenceState = await presence.presenceState()
         let decision = PromptGate.evaluate(

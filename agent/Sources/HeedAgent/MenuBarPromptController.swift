@@ -4,29 +4,43 @@ import SwiftUI
 
 /// The fallback prompt UI: a menu-bar badge that lights up while a prompt is
 /// pending, and a popover that holds the prompt until it is answered (Focus
-/// modes can silently swallow notifications). Thin AppKit glue — every
-/// decision lives in `PromptCenter`.
+/// modes can silently swallow notifications). It also carries the persistent
+/// sync warning (FR-13) while the Studio cannot be synced with. Thin AppKit
+/// glue — every decision lives in `PromptCenter` and `SyncStatus`.
 @MainActor
 public final class MenuBarPromptController {
     private let center: PromptCenter
+    private let syncStatus: SyncStatusModel
     private let statusItem: NSStatusItem
     private let popover = NSPopover()
     private var pendingObservation: AnyCancellable?
+    private var syncObservation: AnyCancellable?
 
-    /// Creates the status item and popover for a prompt center.
-    public init(center: PromptCenter) {
+    /// Creates the status item and popover for a prompt center and the sync
+    /// status it should warn about.
+    public init(center: PromptCenter, syncStatus: SyncStatusModel) {
         self.center = center
+        self.syncStatus = syncStatus
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(rootView: PromptPopoverView(center: center))
+        popover.contentViewController = NSHostingController(rootView: PromptPopoverView(center: center, syncStatus: syncStatus))
         statusItem.button?.target = self
         statusItem.button?.action = #selector(togglePopover)
         pendingObservation = center.$pending.sink { [weak self] pending in
             // `$pending` emits before the property changes; read the value
             // it carries rather than the center.
-            MainActor.assumeIsolated { self?.updateBadge(hasPending: pending != nil) }
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.updateBadge(hasPending: pending != nil, warning: self.syncStatus.status.warning)
+            }
         }
-        updateBadge(hasPending: center.pending != nil)
+        syncObservation = syncStatus.$status.sink { [weak self] status in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.updateBadge(hasPending: self.center.pending != nil, warning: status.warning)
+            }
+        }
+        updateBadge(hasPending: center.pending != nil, warning: syncStatus.status.warning)
     }
 
     /// Opens the popover next to the status item.
@@ -44,11 +58,12 @@ public final class MenuBarPromptController {
         }
     }
 
-    private func updateBadge(hasPending: Bool) {
+    private func updateBadge(hasPending: Bool, warning: String?) {
         guard let button = statusItem.button else { return }
-        let symbol = hasPending ? "bell.badge.fill" : "bell"
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Heed check-in")
+        let symbol = MenuBarAppearance.symbolName(hasPending: hasPending, warning: warning)
+        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: warning ?? "Heed check-in")
         button.title = hasPending ? " 1" : ""
+        button.toolTip = warning
     }
 }
 
@@ -56,10 +71,16 @@ public final class MenuBarPromptController {
 /// replies; or a short note when nothing is pending.
 struct PromptPopoverView: View {
     @ObservedObject var center: PromptCenter
+    @ObservedObject var syncStatus: SyncStatusModel
     @State private var notes = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let warning = syncStatus.status.warning {
+                Label(warning, systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
             if let prompt = center.pending {
                 Text(prompt.text).font(.headline)
                 if let window = prompt.awayWindow {

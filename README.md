@@ -109,10 +109,13 @@ cd agent
 swift run heed-agent
 ```
 
-It reads the API key from `~/.config/heed/config.json`
-(`{"apiKey":"..."}`) and talks to `http://10.6.66.221:18765`. If the
-key is missing or rejected, it says so and stops rather than syncing
-with a guessed identity.
+It reads the API key from the macOS Keychain (never a plaintext file;
+add it with `security add-generic-password -s org.dempsay.heed.agent
+-a api-key -w`) and talks to `http://10.6.66.221:18765`. If the key is
+missing or rejected, the menu bar shows a warning and everything you
+answer queues locally (14 days, `~/Library/Application Support/Heed/
+offline-queue.json`) until it can sync, rather than syncing with a
+guessed identity.
 
 ## The Contract, Briefly
 

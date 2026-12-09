@@ -3,6 +3,56 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-09 — TODO item 16: offline mode, queue, and Keychain auth (Swift agent)
+
+- `SyncCoordinator` (actor) is now the agent's `EventSending` and
+  `PromptAnswering`. While online with an empty queue it sends live; on a
+  transient failure, 401, or unreadable key it queues instead (a queued answer
+  counts as answered). A non-empty queue forces queueing so nothing overtakes
+  older items. 400 on a live answer is thrown (prompt stays pending); 400 on
+  live events or a queued item drops it (contract: never retry).
+- `OfflineQueue` + `FileQueueStore`: events, entries, replies persisted to
+  `~/Library/Application Support/Heed/offline-queue.json` (0600 via temp file
+  + atomic rename), ids unique (re-append of a known id is a no-op), ISO-8601
+  UTC timestamps, expired items (older than the backend
+  `offlineQueueRetentionSeconds`, default 14 days) purged on every submit/flush.
+  A damaged queue file is logged and treated as empty.
+- Flush runs inside `StatePoller.poll()` on the first successful `/state`
+  (`SyncReporting`): events (one batch; whole-batch 400 falls back to per-event
+  so one bad event cannot block the rest), then entries, then replies, in
+  original order, stopping at the first transient failure. If anything was
+  delivered, `/state` is fetched again before deciding on a prompt (a failed
+  refresh counts as unreachable rather than prompting off stale policy).
+- `OfflinePromptScheduler`: counts active time (presence active, idle below the
+  cached threshold, inside the cached working hours/zone, per-tick credit
+  capped so sleep is not counted) since the last check-in, using cached
+  `promptCadenceSeconds` (default 2700). It prompts with the canned text only
+  while `SyncCoordinator.isOffline`. Snooze-15 / in-a-meeting replies hold local
+  prompts for their duration (they are only queued while offline); a check-in
+  restarts the count. `PromptCenter.onAnswerAccepted` feeds the scheduler.
+- Warning: `SyncStatus` (unreachable / 401 / key missing + queued count) ->
+  `SyncStatusModel` -> menu-bar triangle icon, tooltip, and popover banner for
+  as long as sync is failing. 401 no longer exits the process (that would hide
+  the warning): the poller halts, the coordinator keeps queueing, the warning
+  stays up.
+- Keychain: `KeychainApiKeyProvider` over a `KeychainReading` protocol
+  (`SecurityKeychainReader` = `SecItemCopyMatching`; service
+  `org.dempsay.heed.agent`, account `api-key`). `FileApiKeyProvider` and its
+  tests were removed; there is no plaintext fallback. HTTP-CONTRACT.md line on
+  the `~/.config/heed/config.json` fallback was changed to match, and the
+  README's agent paragraph likewise (Java is unaffected).
+- `HttpPromptAnswerer` now builds `EntryRecord`/`ReplyRecord` (same JSON as
+  before) and also serves as the queue's `QueueDelivering`.
+- Not done / assumptions: offline away-recovery prompting (not in the AC);
+  window bounds / `presenceEventIds` on offline entries are omitted (optional
+  in the contract; the service derives windows from events); the real Keychain
+  reader and AppKit/SwiftUI glue are not unit-tested.
+- Tests added (62): Keychain provider, queue persistence/permissions/retention/
+  order/dedupe, coordinator live/queue/flush/failure paths, offline timer and
+  gating, working hours, sync status, poller-sync integration. `swift build`
+  and `swift test` (134 tests) green. x86_64 slice still needs a smoke test on
+  the Intel iMac.
+
 ## 2026-12-09 — TODO item 15: prompt UI and policy polling (Swift agent)
 
 - `StatePoller` (actor) polls `GET /state` every 60 s; on failure it backs

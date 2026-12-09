@@ -47,6 +47,10 @@ public final class PromptCenter: ObservableObject, PromptReceiving {
     /// Called after a prompt is answered so the caller can refresh `/state`.
     public var onAnswered: (@MainActor () async -> Void)?
 
+    /// Called with the accepted answer and the time it was given, so the
+    /// offline prompt timer can restart or hold off.
+    public var onAnswerAccepted: (@MainActor (PromptAnswer, Date) async -> Void)?
+
     private let notifier: any PromptNotifying
     private let answerer: any PromptAnswering
     private let now: @Sendable () -> Date
@@ -80,8 +84,9 @@ public final class PromptCenter: ObservableObject, PromptReceiving {
             lastError = invalid
             return .rejected(invalid)
         }
+        let answeredAt = now()
         do {
-            try await answerer.send(answer, for: prompt, at: now())
+            try await answerer.send(answer, for: prompt, at: answeredAt)
         } catch {
             let failure = classify(error)
             lastError = failure
@@ -92,6 +97,7 @@ public final class PromptCenter: ObservableObject, PromptReceiving {
         pending = nil
         lastError = nil
         notifier.withdraw(promptID: prompt.id)
+        await onAnswerAccepted?(answer, answeredAt)
         await onAnswered?()
         return .answered
     }

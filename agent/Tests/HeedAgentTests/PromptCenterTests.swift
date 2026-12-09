@@ -95,7 +95,7 @@ final class PromptCenterTests: XCTestCase {
         answerer.error = EventDeliveryError.permanent(statusCode: 400, body: "bad")
         let permanent = await center.answer(.snooze15)
         XCTAssertEqual(permanent, .rejected(.rejectedByService(statusCode: 400)))
-        answerer.error = ApiKeyError.keyMissing(path: "p")
+        answerer.error = ApiKeyError.keyMissing(service: "p", account: "p")
         let key = await center.answer(.snooze15)
         XCTAssertEqual(key, .rejected(.apiKeyUnavailable))
     }

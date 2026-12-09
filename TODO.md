@@ -45,8 +45,9 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 - [x] 15. Prompt UI and policy polling
   - AC: Polls `GET /state` at the documented interval with backoff; prompts only when policy says ask **and** the machine is active; prompts surface as native notifications with a quick-reply field, plus a menu-bar badge/popover that holds a pending prompt until answered; idle beyond the configured threshold suppresses prompts (FR-1).
   - Done 2026-12-09: `StatePoller` polls every 60 s (backoff 60 s doubling to 10 min with jitter, per `StateEndpoint`); `PromptGate` + `PromptCenter` + `UserNotificationPrompter` + `MenuBarPromptController`. Notifications need an app bundle (no-op in the bare binary; the menu-bar popover still carries the prompt). Offline local timer, queueing, and Keychain remain item 16.
-- [ ] 16. Offline mode, queue, and Keychain auth (FR-12, FR-13)
+- [x] 16. Offline mode, queue, and Keychain auth (FR-12, FR-13)
   - AC: When the Studio is unreachable, the agent prompts on a local 45-minute active timer with canned prompts; answers and presence events queue locally with unique ids and UTC timestamps and flush in order on reconnect (service dedup prevents double-counting); queue is capped at 14 days and a menu-bar warning appears if the queue cannot sync; the API key is read from the macOS Keychain, never a plaintext config file.
+  - Done 2026-12-09: `SyncCoordinator` sends live and queues to `~/Library/Application Support/Heed/offline-queue.json` (0600, 14-day/backend retention) when the Studio is unreachable, flushing events → entries → replies on the next successful `/state`; `OfflinePromptScheduler` prompts on a local 45-minute active timer with canned prompts while offline (cached config, working hours, idle/lock gating); persistent menu-bar warning while sync fails; `KeychainApiKeyProvider` replaces the plaintext file provider (no fallback). Offline away-recovery prompting is not implemented (not in the AC).
 
 ## Documentation
 

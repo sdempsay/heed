@@ -30,6 +30,12 @@ public enum HeedDefaults {
     /// Built-in away-recovery prompt used when `/state` omits the text.
     public static let cannedRecoveryPrompt = "Welcome back. What were you up to while you were away?"
 
+    /// Keychain generic-password service holding the API key.
+    public static let keychainService = "org.dempsay.heed.agent"
+
+    /// Keychain generic-password account holding the API key.
+    public static let keychainAccount = "api-key"
+
     /// OSLog subsystem for the agent.
     public static let logSubsystem = "org.dempsay.heed.agent"
 }

@@ -12,49 +12,74 @@ struct HeedAgentMain {
         guard let baseURL = URL(string: HeedDefaults.serviceBaseURLString) else {
             fail("invalid service base URL", code: 1)
         }
-        let apiKeyProvider = FileApiKeyProvider()
+        // The API key lives in the Keychain only; there is no file fallback.
+        let apiKeyProvider = KeychainApiKeyProvider()
         do {
             _ = try apiKeyProvider.apiKey()
         } catch {
-            fail("cannot read API key (\(error)): check ~/.config/heed/config.json", code: 1)
+            // Not fatal: data queues locally and the menu bar warns until the
+            // key is added to the Keychain.
+            note("cannot read API key from Keychain (\(error)); add it with: security add-generic-password -s \(HeedDefaults.keychainService) -a \(HeedDefaults.keychainAccount) -w")
         }
 
         // Cached backend configuration (if any) seeds the presence idle
-        // threshold; the state poller applies later changes to prompt gating.
+        // threshold and queue retention; the state poller applies later
+        // changes to prompt gating.
         let configStore = FileConfigStore()
         var idleThreshold = HeedDefaults.idleThresholdSeconds
+        var retention = AgentConfig.defaults.offlineQueueRetentionSeconds
         do {
             if let cached = try configStore.load() {
                 idleThreshold = cached.config.idleThresholdSeconds
+                retention = cached.config.offlineQueueRetentionSeconds
             }
         } catch {
             note("config cache unreadable, using defaults: \(error)")
         }
 
+        // Events, entries, and replies go through the sync coordinator: sent
+        // live while the Studio answers, queued on disk when it does not.
+        let syncStatus = SyncStatusModel()
+        let answerer = HttpPromptAnswerer(baseURL: baseURL, apiKeyProvider: apiKeyProvider)
+        let coordinator = SyncCoordinator(
+            queue: OfflineQueue(store: FileQueueStore()),
+            eventSender: HttpEventSender(baseURL: baseURL, apiKeyProvider: apiKeyProvider),
+            delivery: answerer,
+            status: syncStatus,
+            retentionSeconds: retention)
+
         let idleProvider = SystemIdleTimeProvider()
-        let sender = HttpEventSender(baseURL: baseURL, apiKeyProvider: apiKeyProvider)
         let monitor = PresenceMonitor(
             idleProvider: idleProvider,
             idleThresholdSeconds: idleThreshold,
-            sender: sender)
+            sender: coordinator)
         let observer = SystemPresenceObserver(monitor: monitor)
         observer.start()
 
         let prompter = UserNotificationPrompter()
-        let center = PromptCenter(
-            notifier: prompter,
-            answerer: HttpPromptAnswerer(baseURL: baseURL, apiKeyProvider: apiKeyProvider))
-        let menuBar = MenuBarPromptController(center: center)
+        let center = PromptCenter(notifier: prompter, answerer: coordinator)
+        let menuBar = MenuBarPromptController(center: center, syncStatus: syncStatus)
         let poller = StatePoller(
             fetcher: HttpStateFetcher(baseURL: baseURL, apiKeyProvider: apiKeyProvider),
             configStore: configStore,
             presence: monitor,
             idle: idleProvider,
+            sink: center,
+            sync: coordinator)
+        // While the Studio is unreachable the local 45-minute timer prompts.
+        let offlineScheduler = OfflinePromptScheduler(
+            presence: monitor,
+            idle: idleProvider,
+            config: poller,
+            offline: coordinator,
             sink: center)
         prompter.onAnswer = { answer, promptID in
             _ = await center.answer(answer, promptID: promptID)
         }
         prompter.onOpen = { menuBar.showPopover() }
+        center.onAnswerAccepted = { answer, date in
+            await offlineScheduler.noteAnswer(answer, at: date)
+        }
         // The service needs a fresh look after every answer, so the same
         // prompt is not offered twice.
         center.onAnswered = { _ = await poller.poll() }
@@ -63,14 +88,12 @@ struct HeedAgentMain {
         app.setActivationPolicy(.accessory)
 
         Task { await prompter.start() }
+        Task { await coordinator.start() }
         Task { await runPresence(monitor) }
-        Task {
-            await poller.run()
-            if await poller.isHalted {
-                // 401: the contract says stop syncing and warn.
-                fail("API key rejected; state polling halted", code: 2)
-            }
-        }
+        // A 401 halts polling; the coordinator then shows the menu-bar
+        // warning and keeps queueing locally.
+        Task { await poller.run() }
+        Task { await offlineScheduler.run() }
         withExtendedLifetime((observer, menuBar)) {
             app.run()
         }
@@ -87,10 +110,6 @@ struct HeedAgentMain {
                 break
             }
             await monitor.tick()
-            if await monitor.isHalted {
-                // 401: the contract says stop syncing and warn.
-                fail("API key rejected; presence sync halted", code: 2)
-            }
         }
     }
 

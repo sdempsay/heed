@@ -38,7 +38,7 @@ struct StubApiKeyProvider: ApiKeyProviding {
     var key: String?
 
     func apiKey() throws -> String {
-        guard let key else { throw ApiKeyError.keyMissing(path: "stub") }
+        guard let key else { throw ApiKeyError.keyMissing(service: "stub", account: "stub") }
         return key
     }
 }
