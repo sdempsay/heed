@@ -35,7 +35,8 @@ public record HeedConfig(
                 timing.length > 1 ? timing[1] : DEFAULT_INPUT_LULL);
     }
 
-    public HeedConfig {        Objects.requireNonNull(bindAddress, "bindAddress");
+    public HeedConfig {
+        Objects.requireNonNull(bindAddress, "bindAddress");
         if (bindAddress.isAnyLocalAddress()) {
             throw new IllegalArgumentException("bindAddress must name a specific interface, not a wildcard");
         }

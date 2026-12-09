@@ -4,44 +4,24 @@
 
   <parent>
     <groupId>org.dempsay.maven</groupId>
-    <artifactId>maven-parent</artifactId>
-    <version>1.1.0-SNAPSHOT</version>
+    <artifactId>dempsay-felix-parent</artifactId>
+    <version>1.0.0</version>
+    <relativePath/>
   </parent>
 
   <groupId>org.dempsay.heed</groupId>
   <artifactId>heed</artifactId>
   <version>1.1.0-SNAPSHOT</version>
+  <packaging>pom</packaging>
+
+  <name>Heed</name>
+  <description>LAN presence and check-in service for the Dempsay studio workflow</description>
+
+  <modules>
+    <module>heed-app</module>
+  </modules>
 
   <properties>
     <jackson.version>2.17.2</jackson.version>
   </properties>
-
-  <dependencies>
-    <dependency>
-      <groupId>org.dempsay.utils</groupId>
-      <artifactId>exceptional</artifactId>
-      <version>1.1.0-SNAPSHOT</version>
-    </dependency>
-    <dependency>
-      <groupId>org.dempsay.aether</groupId>
-      <artifactId>aether-api</artifactId>
-      <version>1.1.0-SNAPSHOT</version>
-    </dependency>
-    <dependency>
-      <groupId>org.dempsay.aether</groupId>
-      <artifactId>aether-store-fs</artifactId>
-      <version>1.1.0-SNAPSHOT</version>
-    </dependency>
-    <dependency>
-      <groupId>org.dempsay.aether</groupId>
-      <artifactId>aether-store-memory</artifactId>
-      <version>1.1.0-SNAPSHOT</version>
-      <scope>test</scope>
-    </dependency>
-    <dependency>
-      <groupId>com.fasterxml.jackson.core</groupId>
-      <artifactId>jackson-databind</artifactId>
-      <version>${jackson.version}</version>
-    </dependency>
-  </dependencies>
 </project>

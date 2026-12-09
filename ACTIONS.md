@@ -831,3 +831,31 @@ see TODO.md for what needs doing next.
 - Checked off the housekeeping TODO item; committing only this item's
   files (ApiKeys, ApiKeysTest, README, TODO.md, PRD-update.md,
   ACTIONS.md). No Swift changes, no new dependencies.
+
+## Item 26 — Aggregator + bundle build (2026-12-09)
+
+- Restructured into a Maven aggregator: root `pom.xml` is now
+  `packaging=pom` (parent `org.dempsay.maven:dempsay-felix-parent:1.0.0`)
+  with a single module `heed-app`; `src/` moved unchanged to
+  `heed-app/src/` (main, test, and the `.junit` marker) via `git mv` —
+  every file is a pure rename.
+- `heed-app/pom.xml` carries the previous dependency set (exceptional,
+  aether-api, aether-store-fs, aether-store-memory test, jackson-databind)
+  plus `junit:junit:4.13.2` (test): the tests are JUnit 4, and the felix
+  parent has no `junit-support` profile, so the dependency is declared
+  explicitly. Bundle headers come from the parent's bnd-maven-plugin
+  wiring; no module-level bnd config was needed (`felix.bundle.exportcontents`
+  stays empty — the app bundle exports nothing).
+- One formatting-only source change was unavoidable: `HeedConfig`'s compact
+  constructor had `{` and its first statement on one line, which the new
+  parent's checkstyle config (`dempsay-checkstyle-java21.xml`, with
+  LeftCurly/SingleSpaceSeparator) rejects; the old `dempsay.org.xml` had no
+  such rules. The line was split — no behavior change.
+- `JAVA_HOME="$(/usr/libexec/java_home -v 21)" mvn verify`: green —
+  123 tests pass, checkstyle 0 violations.
+- Bundle headers verified in `heed-app/target/heed-app-1.1.0-SNAPSHOT.jar`:
+  `Bundle-SymbolicName: org.dempsay.heed.heed-app`, bnd-generated
+  `Import-Package` (jackson, aether, exceptional, com.sun.net.httpserver),
+  `Private-Package: org.dempsay.heed`.
+- Items 27–29 not touched. Note: the Dockerfile still references the old
+  root `target/` layout and will need the item 29 alignment.

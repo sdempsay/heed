@@ -40,7 +40,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 
 ## OSGi module shape (mirror no-carrier) [Shawn, 2026-12-09]
 
-- [ ] 26. Aggregator + bundle build
+- [x] 26. Aggregator + bundle build
   - AC: the root pom is packaging=pom with a heed-app module holding the current sources unchanged.
   - AC: the parent switches to dempsay-felix-parent 1.0.0, and the heed-app jar has bnd Bundle-SymbolicName and Import-Package headers.
   - AC: mvn verify is green, all tests pass, and checkstyle is clean.
