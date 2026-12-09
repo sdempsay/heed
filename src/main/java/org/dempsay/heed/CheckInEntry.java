@@ -22,7 +22,8 @@ import java.util.Objects;
  * @param id unique entry id
  * @param timestamp UTC instant of the check-in
  * @param zone zone in which the check-in happened
- * @param notes free-text notes captured with the check-in
+ * @param notes free-text notes captured with the check-in; may be
+ *     empty when the check-in carried none
  * @param windowStart start of the presence window the entry covers
  * @param windowEnd end of the presence window the entry covers
  * @param splits sub-task allocations within the window; may be empty

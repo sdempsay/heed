@@ -29,10 +29,10 @@ import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 /**
  * Tests for {@link CheckInEntriesEndpoint}: the check-in window derived
  * from stored presence events (TODO item 18, FR-3, PRD 5.3), split
- * entries, entries without a sub-task mapping, correction append, id
- * dedup, the derived-elapsed contract (TODO item 6, FR-3, FR-6, FR-11,
- * FR-12, FR-14), the Ollama parse flag (TODO item 9, FR-4, FR-5), and
- * the non-POST 405 guard.
+ * entries, entries without a sub-task mapping, entries without notes,
+ * correction append, id dedup, the derived-elapsed contract (TODO
+ * item 6, FR-3, FR-6, FR-11, FR-12, FR-14), the Ollama parse flag
+ * (TODO item 9, FR-4, FR-5), and the non-POST 405 guard.
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -174,6 +174,54 @@ public class CheckInEntriesEndpointTest {
         assertTrue(all.wasNoError());
         assertEquals(1, all.response().size());
         assertTrue(all.response().get(0).splits().isEmpty());
+    }
+
+    /**
+     * Accepts an entry with no notes: missing or null notes are treated
+     * as an empty string per the HTTP contract, so a one-tap "in a
+     * meeting" follow-up with nothing to say is stored like any other
+     * entry (TODO item 65, FR-4).
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void acceptsEntryWithoutNotes() throws Exception {
+        // Two disjoint windows: each entry's window spans the events
+        // after the previous entry's window end, so the second entry
+        // needs its own events.
+        seedEvents(
+                event("evt-start", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T14:00:00Z")),
+                event("evt-end", PresenceEventType.LOCKED,
+                        Instant.parse("2026-12-07T14:45:00Z")),
+                event("evt-start-2", PresenceEventType.ACTIVE,
+                        Instant.parse("2026-12-07T14:46:00Z")),
+                event("evt-end-2", PresenceEventType.LOCKED,
+                        Instant.parse("2026-12-07T15:00:00Z")));
+
+        // Notes omitted entirely.
+        assertEquals(200, post("""
+                {
+                  "id": "entry-omitted",
+                  "timestamp": "2026-12-07T14:45:00Z",
+                  "zone": "America/Chicago"
+                }
+                """, "test-api-key"));
+        // Notes present but null.
+        assertEquals(200, post("""
+                {
+                  "id": "entry-null",
+                  "timestamp": "2026-12-07T15:00:00Z",
+                  "zone": "America/Chicago",
+                  "notes": null
+                }
+                """, "test-api-key"));
+
+        final ExceptionalResponse<List<CheckInEntry>> all = store.findAll();
+        assertTrue(all.wasNoError());
+        assertEquals(2, all.response().size());
+        assertEquals("", all.response().get(0).notes());
+        assertEquals("", all.response().get(1).notes());
     }
 
     /**

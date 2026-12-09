@@ -38,7 +38,9 @@ import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
  *
  * <p>Notes are parsed by Ollama with a short timeout; a down, slow, or
  * degraded model never drops the entry: the raw text is stored with
- * {@code parsed} false for the re-parse sweep (FR-4, FR-5).
+ * {@code parsed} false for the re-parse sweep (FR-4, FR-5). Missing or
+ * null notes are treated as an empty string (HTTP contract), so an
+ * entry with nothing to say is stored like any other.
  *
  * <p>Agent and Studio clocks are independent, so the endpoint applies a
  * clock-skew guard (PRD 5.3): an entry whose timestamp is later than
@@ -189,8 +191,11 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
                             .map(split -> new SubTaskSplit(
                                     split.subTaskId(), Duration.ofMinutes(split.minutes())))
                             .toList();
+            // Missing or null notes are treated as an empty string per
+            // the HTTP contract, mirroring the optional splits above.
+            final String notes = Objects.isNull(wire.notes()) ? "" : wire.notes();
             return new ValidatedEntry(wire.id(), Instant.parse(wire.timestamp()),
-                    ZoneId.of(wire.zone()), wire.notes(), splits, wire.correctsId());
+                    ZoneId.of(wire.zone()), notes, splits, wire.correctsId());
         }).execute();
     }
 

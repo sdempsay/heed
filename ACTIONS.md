@@ -3,6 +3,28 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-09 — Housekeeping: check-in entries allow missing or empty notes
+
+- Peyton review item (2026-12-07): `CheckInEntry` required notes
+  non-null, so an entry with no notes got a 400. Decided with Shawn:
+  notes may be missing or empty (a one-tap "in a meeting" reply from
+  item 8 might have none). HTTP-CONTRACT.md already stipulated the
+  behavior — `notes` is optional and "Missing notes are treated as an
+  empty string" — so the code was lagging the contract.
+- `CheckInEntriesEndpoint.validateEntry` now normalizes a missing or
+  null `notes` wire field to `""` at the boundary, mirroring the
+  optional `splits` handling. `CheckInEntry`, `ValidatedEntry`, and
+  `OllamaClient.parseReply` keep their non-null invariants; empty
+  notes flow through the parse unchanged, so no skip-parse logic was
+  added.
+- Tests: `acceptsEntryWithoutNotes` — notes omitted entirely and notes
+  present but null both store with `notes` `""`. Each entry gets its
+  own event window, since a later entry's window spans the events
+  after the previous entry's window end.
+- Ticked the TODO item; recorded the decision in PRD-update.md.
+- Verification: `JAVA_HOME="$(/usr/libexec/java_home -v 21)" mvn -q
+  verify` green — 122 tests, 0 failures, checkstyle clean.
+
 ## 2026-12-09 — Housekeeping: 405 for non-POST methods
 
 - Peyton review item (2026-12-07): both endpoints accepted any HTTP

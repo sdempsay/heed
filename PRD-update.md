@@ -195,3 +195,22 @@ following interpretations (assumptions stated for review):
 - Replies are append-only records (`PromptReply`: id, kind, timestamp,
   zone) posted to `POST /replies` with the same auth, clock-skew guard, and
   id-dedup rules as the other ingest endpoints.
+
+## 2026-12-09 — Check-in notes may be missing or empty (TODO item 65)
+
+The Peyton review (2026-12-07) noted that `CheckInEntry` requires
+notes non-null, so an entry with no notes gets a 400, and asked
+whether empty/absent notes should be allowed — a one-tap "in a
+meeting" reply (item 8) might carry none. Decided 2026-12-09: yes,
+notes may be missing or empty.
+
+- HTTP-CONTRACT.md already stipulated the behavior: `notes` is
+  optional and "Missing notes are treated as an empty string"; the
+  code lagged the contract, and this change brings the code in line.
+- `CheckInEntriesEndpoint.validateEntry` normalizes a missing or null
+  `notes` wire field to `""` at the boundary. `CheckInEntry`,
+  `ValidatedEntry`, and the Ollama parse (`OllamaClient.parseReply`)
+  keep their non-null invariants; empty notes flow through the parse
+  unchanged, so no skip-parse logic was added.
+- Test: `acceptsEntryWithoutNotes` covers notes omitted entirely and
+  notes present but null; both store with `notes` `""`.
