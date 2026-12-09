@@ -3,6 +3,25 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-09 — Housekeeping: confirm the dropped tests are covered
+
+- Housekeeping item "Restore the dropped tests: multiple sub-task splits,
+  correction-append, and negative split minutes rejected": the three tests
+  (`entryCarriesMultipleSubTaskSplits`,
+  `correctionAppendsNewEntryReferencingOriginal`,
+  `splitsRejectNegativeMinutes`) were lost when 0ff7a3c replaced the
+  `InMemoryHeedStores`-based `HeedStoreTest` with the Aether-store version.
+- Confirmed the acceptance is already met by the item-6 endpoint tests in
+  `CheckInEntriesEndpointTest`: `acceptsEntryWithSplits` (multiple splits
+  round-trip through the store), `correctionAppendsNewEntryReferencingOriginal`
+  (correction appended referencing the original, original untouched, window
+  reused), and the negative-split case in `rejectsMalformedEntry`
+  (`minutes: -5` → 400, nothing stored). No test or code changes — the
+  acceptance required confirmation and tick only.
+- Verification: `JAVA_HOME="$(/usr/libexec/java_home -v 21)" mvn -q verify`
+  green — 117 tests, 0 failures (`CheckInEntriesEndpointTest` 13, 0).
+- Ticked the TODO item.
+
 ## 2026-12-09 — TODO item 17: README
 
 - Wrote `README.md` in the `exceptional` / `no-carrier` voice: hook
