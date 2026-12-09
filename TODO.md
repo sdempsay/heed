@@ -49,7 +49,7 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 
 ## Documentation
 
-- [ ] 17. README
+- [x] 17. README
   - AC: Written after the service skeleton exists so jokes reference real behavior; carries the same voice as the `exceptional` and `no-carrier` READMEs (hook, vibe section, self-aware humor about check-ins that ping you when you're gone, light technical voice — not corporate, not dry); documents build, run, and the HTTP contract.
 
 ## Housekeeping

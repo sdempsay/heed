@@ -3,6 +3,26 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-09 — TODO item 17: README
+
+- Wrote `README.md` in the `exceptional` / `no-carrier` voice: hook
+  (time trackers ask what you were doing when you were making
+  sandwiches), vibe section, pieces table, build/run, contract
+  summary, and status.
+- Documented reality, not aspiration: the service has no `main`
+  launcher yet (assembled via `HttpAdapter.start(config)` +
+  `createContext` per endpoint; snippet verified against
+  `HttpAdapterTest`), the Maven coordinates/package still say
+  `pulse-check` / `org.dempsay.pulse` with the rename noted as a
+  pending TODO, and the agent reads its key from
+  `~/.config/heed/config.json` (Keychain is item 16).
+- HTTP summary points at `HTTP-CONTRACT.md` as the source of truth;
+  endpoints, auth header, policy values, and retry semantics taken
+  from the contract and the endpoint sources.
+- Ticked TODO item 17.
+- Verification: `mvn install` green (BUILD SUCCESS, coverage checks
+  met). Docs-only change; no Java edits.
+
 ## 2026-12-08 — TODO item 18: derive check-in window from stored presence events
 
 - `CheckInEntriesEndpoint` no longer takes the presence window from the
