@@ -138,9 +138,11 @@ shape:
   part.
 
 Every request needs `X-Heed-Api-Key`. Per-agent keys exist so one
-device can be revoked without disturbing the others. Successful
-POSTs return 200; `400` means do not retry, `500` or a timeout means
-retry later, and `401` means stop and warn.
+device can be revoked without disturbing the others — but the shared
+key is always accepted, so an agent that must be revocable gets only
+a per-agent key, never the shared one. Successful POSTs return 200;
+`400` means do not retry, `500` or a timeout means retry later, and
+`401` means stop and warn.
 
 ## Status
 

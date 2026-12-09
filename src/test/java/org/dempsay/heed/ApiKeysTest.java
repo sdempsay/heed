@@ -38,4 +38,17 @@ public class ApiKeysTest {
         assertTrue(keys.isValid("shared-key"));
         assertFalse(keys.revokeAgentKey("agent-1"));
     }
+
+    @Test
+    public void rejectsKeysThatOnlyNearlyMatch() {
+        final ApiKeys keys = new ApiKeys("shared-key");
+        keys.issueAgentKey("agent-1", "agent-key-1");
+
+        // Comparison is whole-key: prefixes, suffixes, and one-character
+        // variants of a valid key are rejected, not partially matched.
+        assertFalse(keys.isValid("shared"));
+        assertFalse(keys.isValid("shared-key-extra"));
+        assertFalse(keys.isValid("agent"));
+        assertFalse(keys.isValid("agent-key-1-extra"));
+    }
 }

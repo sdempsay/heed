@@ -3,6 +3,23 @@
 Requirements learned during implementation that are not (yet) reflected in
 PRD.md. Folded back into the PRD at the next revision.
 
+## 2026-12-09 — Housekeeping: ApiKeys shared-key/per-agent-key model
+
+The PRD says "per-agent key if possible so it can be revoked per
+device" but does not say what happens when a device also holds the
+shared key. Documented per the 2026-12-07 Peyton review item:
+
+- The shared key is always accepted, so revoking an agent key does
+  not lock out a device that also holds the shared key. An agent that
+  must be individually revocable is issued only a per-agent key, never
+  the shared one (ApiKeys class Javadoc; README).
+- `ApiKeys.isValid` compares the shared key and each agent key with
+  `MessageDigest.isEqual` — constant time — instead of `String.equals`
+  or `containsValue`, so response timing does not reveal how much of a
+  wrong key was correct.
+- The shared-key/per-agent-key model itself is unchanged: the shared
+  key remains accepted on every endpoint.
+
 ## 2026-12-08 — TODO item 13: presence-event retention/archiving (FR-15)
 
 FR-15 says raw presence events are retired "once they are rolled into

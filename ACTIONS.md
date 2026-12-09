@@ -664,3 +664,31 @@ see TODO.md for what needs doing next.
 - Checked off the dedup housekeeping TODO item; committing only this
   item's files (PresenceEventsEndpoint, CheckInEntriesEndpoint,
   PromptRepliesEndpoint, TODO.md, ACTIONS.md).
+
+## Housekeeping — ApiKeys constant-time comparison and shared-key revocation documentation (2026-12-09)
+
+- `ApiKeys.isValid` compared keys with `String.equals` /
+  `ConcurrentHashMap.containsValue`, which short-circuit on the first
+  differing byte. Both comparisons now go through
+  `MessageDigest.isEqual` on UTF-8 bytes: the shared key first, then
+  each issued agent key — same accept/reject semantics, constant-time
+  comparison so response timing does not reveal how much of a wrong
+  key was correct (Peyton review item, 2026-12-07).
+- Documented the revocation caveat: the shared key is always
+  accepted, so revoking an agent key does not lock out a device that
+  also holds the shared key — an agent that must be individually
+  revocable is issued only a per-agent key, never the shared one.
+  Recorded in the `ApiKeys` class Javadoc and the README contract
+  summary; `HTTP-CONTRACT.md` says nothing about the revocation model,
+  so it is untouched. The shared-key/per-agent-key model itself is
+  unchanged (PRD 5.3: "per-agent key if possible so it can be revoked
+  per device"); the interpretation is logged in PRD-update.md.
+- Tests: `ApiKeysTest.rejectsKeysThatOnlyNearlyMatch` — prefixes,
+  suffixes, and one-character variants of a valid shared or agent key
+  are rejected, pinning whole-key comparison. Existing accept/
+  revoke tests unchanged.
+- `JAVA_HOME="$(/usr/libexec/java_home -v 21)" mvn -q verify`: green —
+  full suite passes (119 tests), checkstyle clean.
+- Checked off the housekeeping TODO item; committing only this item's
+  files (ApiKeys, ApiKeysTest, README, TODO.md, PRD-update.md,
+  ACTIONS.md). No Swift changes, no new dependencies.

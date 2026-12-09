@@ -1,5 +1,7 @@
 package org.dempsay.heed;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
@@ -8,6 +10,11 @@ import java.util.concurrent.ConcurrentHashMap;
  * The API keys this service instance accepts: one shared key plus
  * per-agent keys, so an individual device key can be revoked without
  * disturbing the others (PRD 5.3).
+ *
+ * <p>The shared key is always accepted, so revoking an agent key does
+ * not lock out a device that also holds the shared key. An agent that
+ * must be individually revocable should therefore be issued only a
+ * per-agent key, never the shared one.
  *
  * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
  * @since 1.0.0
@@ -33,7 +40,11 @@ public final class ApiKeys {
 
     /**
      * Returns whether the presented key is the shared key or a current
-     * agent key.
+     * agent key, compared in constant time so response timing does not
+     * reveal how much of a wrong key was correct.
+     *
+     * <p>The shared key is always accepted; see the class note on
+     * issuing only per-agent keys to agents that must be revocable.
      *
      * @param presentedKey key from the request header, possibly null
      * @return true if the key is accepted
@@ -43,7 +54,16 @@ public final class ApiKeys {
         if (Objects.isNull(presentedKey)) {
             return false;
         }
-        return sharedKey.equals(presentedKey) || agentKeys.containsValue(presentedKey);
+        final byte[] presented = presentedKey.getBytes(StandardCharsets.UTF_8);
+        if (MessageDigest.isEqual(sharedKey.getBytes(StandardCharsets.UTF_8), presented)) {
+            return true;
+        }
+        for (final String agentKey : agentKeys.values()) {
+            if (MessageDigest.isEqual(agentKey.getBytes(StandardCharsets.UTF_8), presented)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
