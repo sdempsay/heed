@@ -8,8 +8,9 @@ public protocol EventSending: Sendable {
     func send(events: [PresenceEvent]) async throws -> EventsResult?
 }
 
-/// Why a batch could not be delivered, classified per HTTP-CONTRACT.md:
+/// Why a request could not be delivered, classified per HTTP-CONTRACT.md:
 /// 401 must stop syncing, 400 is permanent, everything else is transient.
+/// Also used by the state poller and the prompt answerer.
 public enum EventDeliveryError: Error {
     /// The service rejected the API key (401); the agent must stop syncing.
     case unauthorized

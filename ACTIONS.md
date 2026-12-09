@@ -3,6 +3,41 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-09 — TODO item 15: prompt UI and policy polling (Swift agent)
+
+- `StatePoller` (actor) polls `GET /state` every 60 s; on failure it backs
+  off 60 s → 120 → ... capped at 10 min with ±10% jitter (`PollBackoff`),
+  resetting on success. Constants mirror `StateEndpoint` and live in
+  `HeedDefaults`. 401 halts polling (main exits 2, like presence).
+- Backend config: `AgentConfig` (contract defaults for omitted fields) is
+  cached with its `configVersion` in `~/Library/Application Support/Heed/
+  config-cache.json` (0600) via `FileConfigStore`; the cached version is sent
+  as `X-Heed-Config-Version`. The cached idle threshold seeds the
+  `PresenceMonitor` at launch (monitor code unchanged); the poller gates
+  prompts on the live threshold.
+- `PromptGate`: prompt only for `ask`/`away-recovery`, with the monitor
+  `active` and idle time below the configured threshold; unknown policy =
+  quiet; missing text falls back to canned prompts.
+- `PromptCenter` (main actor) holds one pending prompt until answered;
+  failed delivery keeps it pending and shows the error. Answers: check-in
+  text → `POST /entries`, snooze-15 / in-a-meeting (15–120 min) →
+  `POST /replies`, using the prompt id as entry/reply id so retries dedupe.
+  After an answer the poller refreshes `/state`.
+- UI glue (not unit-tested; no app launch in tests): `UserNotificationPrompter`
+  (quick-reply text field + Snooze 15; degrades to no-op outside an `.app`
+  bundle or when permission is denied) and `MenuBarPromptController`
+  (NSStatusItem bell/badge + SwiftUI popover). `heed-agent` now runs an
+  accessory NSApplication loop.
+- Observation, not changed: the Java `/state` does not yet emit
+  `configVersion`/`config`; the agent tolerates their absence. The contract
+  calls `/state` "not a required polling loop" while `StateEndpoint` documents
+  the 60 s poll; the agent follows `StateEndpoint`/PRD §5.3.
+- Tests added: gate, poller (config, cache, backoff, run loop, 401), center,
+  HTTP state/answer wire, config store. `swift build` and `swift test` (72
+  tests) green; `swift build -c release --arch arm64 --arch x86_64`
+  produced a universal `heed-agent` (`lipo -info`: x86_64 arm64). The x86_64
+  slice still needs a smoke test on the Intel iMac.
+
 ## 2026-12-09 — Housekeeping: end-of-file newline in PresenceEventsEndpoint.java
 
 - Peyton review item (2026-12-07): `PresenceEventsEndpoint.java` was

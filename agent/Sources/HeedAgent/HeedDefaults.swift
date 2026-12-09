@@ -12,6 +12,24 @@ public enum HeedDefaults {
     /// How often the monitor re-checks idle time while running.
     public static let tickIntervalSeconds: Double = 30
 
+    /// `GET /state` poll interval while the service answers; mirrors the
+    /// Java `StateEndpoint.POLL_INTERVAL` (60 s).
+    public static let statePollIntervalSeconds: Double = 60
+
+    /// First retry delay after a failed `GET /state`; mirrors
+    /// `StateEndpoint.BACKOFF_START` (60 s). Each further failure doubles it.
+    public static let stateBackoffStartSeconds: Double = 60
+
+    /// Ceiling of the `GET /state` backoff; mirrors
+    /// `StateEndpoint.BACKOFF_MAX` (10 minutes).
+    public static let stateBackoffMaxSeconds: Double = 600
+
+    /// Built-in check-in prompt used when `/state` omits the prompt text.
+    public static let cannedPrompt = "What are you working on?"
+
+    /// Built-in away-recovery prompt used when `/state` omits the text.
+    public static let cannedRecoveryPrompt = "Welcome back. What were you up to while you were away?"
+
     /// OSLog subsystem for the agent.
     public static let logSubsystem = "org.dempsay.heed.agent"
 }
