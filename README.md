@@ -150,8 +150,8 @@ a per-agent key, never the shared one. Successful POSTs return 200;
 ## Status
 
 Backend items 2–13, 18, and 19 are done and test-covered. The Swift
-agent's presence sensing (item 14) is done; the prompt UI and
-offline queue (items 15–16) are next. The TODO list is
-[`TODO.md`](TODO.md), the work log is [`ACTIONS.md`](ACTIONS.md), and
-neither is decorative — they are how this repo remembers what it did
+agent's presence sensing, prompt UI, policy polling, offline queue, and
+Keychain authentication (items 14–16) are done and test-covered. The
+TODO list is [`TODO.md`](TODO.md), the work log is [`ACTIONS.md`](ACTIONS.md),
+and neither is decorative — they are how this repo remembers what it did
 and why.
