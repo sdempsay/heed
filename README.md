@@ -39,15 +39,15 @@ the clock-skew handling is not.
 
 | Piece | What it is | Where |
 |---|---|---|
-| **Studio service** | Java 21, Maven, no framework. Endpoints, scheduler, stores, Ollama client, weekly rollup. | this repo, `src/main/java/org/dempsay/pulse` |
+| **Studio service** | Java 21, Maven, no framework. Endpoints, scheduler, stores, Ollama client, weekly rollup. | this repo, `src/main/java/org/dempsay/heed` |
 | **Mac agent** | Swift 6 / SwiftPM, macOS 14+ menu-bar app. Presence sensing, event emission, offline queue. | this repo, `agent/` |
 | **The contract** | The single source of truth for the wire between them. | [`HTTP-CONTRACT.md`](HTTP-CONTRACT.md) |
 | **The design** | Requirements, decisions, and the voice mandate. | [`PRD.md`](PRD.md) |
 
-Note on names: the Maven coordinates and Java package still say
-`pulse-check` / `org.dempsay.pulse`. The rename to `heed` is a known
-TODO item, not a mystery. Until it lands, the jar is
-`pulse-check-1.1.0-SNAPSHOT.jar`.
+Note on names: the Maven coordinates and Java package used to say
+`pulse-check` / `org.dempsay.pulse` — the working name. They are now
+`org.dempsay.heed:heed` in package `org.dempsay.heed`, and the jar is
+`heed-1.1.0-SNAPSHOT.jar`.
 
 ## Build
 

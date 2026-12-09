@@ -1,0 +1,95 @@
+package org.dempsay.heed;
+
+import java.net.InetSocketAddress;
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
+
+import org.dempsay.utils.exceptional.api.ExceptionalResponse;
+import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
+
+/**
+ * Thin adapter over the JDK {@link HttpServer}; no framework.
+ *
+ * <p>Every context created here enforces the API key: requests without
+ * a valid {@link ApiKeys#HEADER} key are answered 401 (PRD 5.3).
+ *
+ * @author Shawn Dempsay {@literal <shawn@dempsay.org>}
+ * @since 1.0.0
+ */
+public final class HttpAdapter implements AutoCloseable {
+    private final HttpServer server;
+    private final ApiKeys apiKeys;
+
+    private HttpAdapter(final HttpServer server, final ApiKeys apiKeys) {
+        this.server = server;
+        this.apiKeys = apiKeys;
+    }
+
+    /**
+     * Starts a server bound to the configured interface.
+     *
+     * @param config service configuration
+     * @return response wrapping the started adapter, or an error response
+     * @since 1.0.0
+     */
+    public static ExceptionalResponse<HttpAdapter> start(final HeedConfig config) {
+        return ExceptionalSupplier.of(() -> {
+            final HttpServer server = HttpServer.create(
+                    new InetSocketAddress(config.bindAddress(), config.port()), 0);
+            server.start();
+            return new HttpAdapter(server, new ApiKeys(config.apiKey()));
+        }).execute();
+    }
+
+    /**
+     * Returns the address the server is bound to.
+     *
+     * @return the bound address, including the actual port when an
+     *         ephemeral port was configured
+     * @since 1.0.0
+     */
+    public InetSocketAddress address() {
+        return server.getAddress();
+    }
+
+    /**
+     * Returns the API keys accepted by this service instance.
+     *
+     * @return the key registry for this adapter
+     * @since 1.0.0
+     */
+    public ApiKeys apiKeys() {
+        return apiKeys;
+    }
+
+    /**
+     * Creates a context whose handler runs only for requests carrying a
+     * valid API key; all other requests are answered 401.
+     *
+     * @param path context path, e.g. {@code /events}
+     * @param handler handler to run for authenticated requests
+     * @since 1.0.0
+     */
+    public void createContext(final String path, final HttpHandler handler) {
+        server.createContext(path, (final HttpExchange exchange) -> {
+            if (!apiKeys.isValid(exchange.getRequestHeaders().getFirst(ApiKeys.HEADER))) {
+                exchange.sendResponseHeaders(401, -1);
+                exchange.close();
+                return;
+            }
+            handler.handle(exchange);
+        });
+    }
+
+    /**
+     * Stops the server and releases its listening socket.
+     *
+     * @since 1.0.0
+     */
+    @Override
+    public void close() {
+        server.stop(0);
+    }
+}

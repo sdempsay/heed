@@ -3,6 +3,27 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-09 — Housekeeping: rename Maven coordinates and Java package to heed
+
+- Renamed the project's own coordinates from `org.dempsay.pulse:pulse-check`
+  to `org.dempsay.heed:heed` and the Java package from `org.dempsay.pulse`
+  to `org.dempsay.heed`: `git mv` of the source and test package
+  directories, all 66 package declarations updated, and the pom
+  groupId/artifactId changed. Naming follows the ecosystem convention
+  (`org.dempsay.<project>`, as in `org.dempsay.agenthub:agent-hub`).
+- README updated where the rename made it wrong: the Pieces-table source
+  path and the "Note on names" paragraph (jar is now
+  `heed-1.1.0-SNAPSHOT.jar`). `HTTP-CONTRACT.md` and the wire format are
+  untouched; PRD's historical "working name was Pulse Check" note stays.
+- Behavior-preserving: no code edits beyond package declarations, no
+  dependency changes. `mvn clean` ran first so the stale `target/`
+  output could not leak old-package classes into the jar; `target/` is
+  gitignored and not committed.
+- Ticked the TODO item.
+- Verification: `JAVA_HOME="$(/usr/libexec/java_home -v 21)" mvn -q
+  verify` green — 117 tests, 0 failures, 0 errors; jar contains only
+  `org/dempsay/heed/` classes.
+
 ## 2026-12-09 — Housekeeping: confirm the dropped tests are covered
 
 - Housekeeping item "Restore the dropped tests: multiple sub-task splits,

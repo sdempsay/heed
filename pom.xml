@@ -8,8 +8,8 @@
     <version>1.1.0-SNAPSHOT</version>
   </parent>
 
-  <groupId>org.dempsay.pulse</groupId>
-  <artifactId>pulse-check</artifactId>
+  <groupId>org.dempsay.heed</groupId>
+  <artifactId>heed</artifactId>
   <version>1.1.0-SNAPSHOT</version>
 
   <properties>
