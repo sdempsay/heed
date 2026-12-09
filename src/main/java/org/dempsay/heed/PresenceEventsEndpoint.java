@@ -177,4 +177,3 @@ public final class PresenceEventsEndpoint implements HttpHandler {
     record PresenceEventWire(String id, String type, String timestamp, String zone) {
     }
 }
-

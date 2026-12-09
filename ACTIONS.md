@@ -3,6 +3,20 @@
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
+## 2026-12-09 — Housekeeping: end-of-file newline in PresenceEventsEndpoint.java
+
+- Peyton review item (2026-12-07): `PresenceEventsEndpoint.java` was
+  missing a trailing newline. Tracing history found the premise was
+  already half-fixed: the 36c3112 clock-skew rewrite added the missing
+  trailing newline but left an extra blank line, so the file ended
+  `}\n\n` rather than the canonical `}\n`.
+- Removed the one extra trailing byte so the file ends with exactly one
+  newline after the final `}` (180 → 179 lines; no other content
+  touched).
+- Ticked the TODO item with the finding recorded.
+- Verification: `JAVA_HOME="$(/usr/libexec/java_home -v 21)" mvn -q
+  verify` green.
+
 ## 2026-12-09 — Housekeeping: check-in entries allow missing or empty notes
 
 - Peyton review item (2026-12-07): `CheckInEntry` required notes
