@@ -640,3 +640,27 @@ see TODO.md for what needs doing next.
 - `mvn -q verify`: green — full suite passes, checkstyle clean.
 - Checked off the TODO housekeeping item; committing only this
   item's files (three stores, HeedStoreTest, TODO.md, ACTIONS.md).
+
+## Housekeeping — Dedup check-then-append concurrency assumption (2026-12-09)
+
+- Verified the Aether port contract: `create(onError, principal,
+  resource, preferredId)` conflicts when the id already exists. Both
+  store implementations enforce it (`InMemoryAetherResourceStore` via
+  `putIfAbsent`, `FileSystemAetherResourceStore` via an exists check
+  under its lock), and every `Aether*Store.append` uses that
+  preferred-id variant, so a duplicate append fails with a Conflict
+  rather than persisting twice.
+- Confirmed `HttpAdapter` never calls `setExecutor`, so HttpServer
+  keeps its default single-thread dispatcher and sequential retries
+  take the silent no-op 200 path.
+- Commented all three dedup sites (`PresenceEventsEndpoint.persist`,
+  `CheckInEntriesEndpoint.handle`, `PromptRepliesEndpoint.persist`):
+  the check-then-append is not atomic; the single-thread executor
+  keeps retries sequential, but even a racing duplicate cannot
+  double-count because Aether create rejects an existing preferred id
+  with a Conflict (the losing append answers 500). Comments only — no
+  behavior change.
+- `mvn -q verify`: green — full suite passes, checkstyle clean.
+- Checked off the dedup housekeeping TODO item; committing only this
+  item's files (PresenceEventsEndpoint, CheckInEntriesEndpoint,
+  PromptRepliesEndpoint, TODO.md, ACTIONS.md).

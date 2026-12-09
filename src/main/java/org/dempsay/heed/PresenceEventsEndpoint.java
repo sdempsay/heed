@@ -132,6 +132,12 @@ public final class PresenceEventsEndpoint implements HttpHandler {
                 return false;
             }
             // A known id is a silent no-op so retries never double-count.
+            // The check-then-append is not atomic: HttpServer's default
+            // single-thread executor keeps retries sequential, but even a
+            // racing duplicate cannot double-count, because Aether create
+            // rejects an existing preferred id with a Conflict, so the
+            // losing append fails the batch (500) rather than persisting
+            // twice.
             if (known.response().isEmpty() && store.append(event).wasError()) {
                 return false;
             }
