@@ -1,0 +1,33 @@
+services:
+  heed:
+    build: .
+    ports:
+      - "18765:18765"
+    hostname: heed
+    environment:
+      HEED_BIND_ADDRESS: heed
+      HEED_HEALTH_HOST: heed
+      HEED_PORT: "18765"
+      HEED_DATA_DIR: /data
+      HEED_API_KEY_FILE: /run/secrets/heed_api_key
+      HEED_OLLAMA_URL: http://host.docker.internal:11434
+    volumes:
+      - heed-data:/data
+    secrets:
+      - heed_api_key
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "java", "-cp", "/app/classes:/app/dependency/*", "org.dempsay.heed.HealthProbe"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  heed-data:
+
+secrets:
+  heed_api_key:
+    file: ./secrets/heed_api_key

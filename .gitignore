@@ -14,6 +14,10 @@ agent/.build/
 .project
 .settings/
 
+# Runtime secrets
+secrets/*
+!secrets/.gitkeep
+
 # JVM crash logs
 hs_err_pid*.log
 replay_pid*.log

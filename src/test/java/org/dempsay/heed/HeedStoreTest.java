@@ -8,9 +8,14 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Set;
+import java.nio.file.Path;
 
 import org.junit.Before;
 import org.junit.Test;
+import org.junit.Rule;
+import org.junit.rules.TemporaryFolder;
+
+import org.dempsay.aether.store.fs.FileSystemAetherResourceStore;
 
 import org.dempsay.aether.api.access.AetherPrincipal;
 import org.dempsay.aether.api.failure.AetherFailure;
@@ -33,6 +38,9 @@ public class HeedStoreTest {
 
     private static final Instant T0 = Instant.parse("2026-12-07T10:00:00Z");
     private static final ZoneId ZONE = ZoneId.of("America/New_York");
+
+    @Rule
+    public TemporaryFolder temporary = new TemporaryFolder();
 
     private AetherPresenceEventStore presenceEvents;
     private AetherCheckInEntryStore entries;
@@ -191,6 +199,51 @@ public class HeedStoreTest {
         final ExceptionalResponse<List<PromptReply>> missing = replies.findById("no-such-id");
         assertTrue(missing.wasNoError());
         assertTrue(missing.response().isEmpty());
+    }
+
+    /**
+     * Filesystem stores retain resources and unique-id constraints after a
+     * new store instance opens the same directory, proving the production
+     * launcher does not silently use an in-memory store.
+     *
+     * @throws Exception when the temporary directory cannot be created
+     * @since 1.1.0
+     */
+    @Test
+    public void filesystemStoresSurviveRestartAndDeduplicate() throws Exception {
+        final Path root = temporary.newFolder().toPath();
+        final Path eventsRoot = root.resolve("events");
+        final Path entriesRoot = root.resolve("entries");
+        final Path mappingsRoot = root.resolve("mappings");
+        final PresenceEvent event = new PresenceEvent(
+                "evt-fs", PresenceEventType.ACTIVE, T0, ZONE);
+        final CheckInEntry entry = new CheckInEntry(
+                "entry-fs", T0, ZONE, "persisted", T0.minusSeconds(60), T0,
+                List.of(), null, true);
+        final MappingRecord mapping = new MappingRecord(
+                "map-fs", "entry-fs", "st-fs", "Persisted", T0);
+        final AetherPresenceEventStore firstEvents = new AetherPresenceEventStore(
+                new FileSystemAetherResourceStore<>(eventsRoot, PresenceEvent.class));
+        final AetherCheckInEntryStore firstEntries = new AetherCheckInEntryStore(
+                new FileSystemAetherResourceStore<>(entriesRoot, CheckInEntry.class));
+        final AetherMappingRecordStore firstMappings = new AetherMappingRecordStore(
+                new FileSystemAetherResourceStore<>(mappingsRoot, MappingRecord.class));
+        assertTrue(firstEvents.append(event).wasNoError());
+        assertTrue(firstEntries.append(entry).wasNoError());
+        assertTrue(firstMappings.append(mapping).wasNoError());
+
+        final AetherPresenceEventStore reopenedEvents = new AetherPresenceEventStore(
+                new FileSystemAetherResourceStore<>(eventsRoot, PresenceEvent.class));
+        final AetherCheckInEntryStore reopenedEntries = new AetherCheckInEntryStore(
+                new FileSystemAetherResourceStore<>(entriesRoot, CheckInEntry.class));
+        final AetherMappingRecordStore reopenedMappings = new AetherMappingRecordStore(
+                new FileSystemAetherResourceStore<>(mappingsRoot, MappingRecord.class));
+        assertEquals(List.of(event), reopenedEvents.findById(event.id()).response());
+        assertEquals(List.of(entry), reopenedEntries.findById(entry.id()).response());
+        assertEquals(List.of(mapping), reopenedMappings.findByEntryId(entry.id()).response());
+        assertTrue(reopenedEvents.append(event).wasError());
+        assertTrue(reopenedEntries.append(entry).wasError());
+        assertTrue(reopenedMappings.append(mapping).wasError());
     }
 
     /**

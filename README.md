@@ -73,8 +73,22 @@ swift test
 
 ## Run
 
-The service does not have a `main` yet — it is assembled in code and
-started through `HttpAdapter`:
+For a local foreground run, provide an API-key file and launch the production
+entry point. Defaults are `HEED_BIND_ADDRESS=127.0.0.1`, `HEED_PORT=18765`,
+`HEED_DATA_DIR=/data`, `/run/secrets/heed_api_key`,
+`http://host.docker.internal:11434`, model `qwen4`, and
+`America/Chicago`:
+
+```bash
+HEED_API_KEY_FILE=/path/to/heed_api_key \
+  java -cp 'target/classes:target/dependency/*' org.dempsay.heed.HeedLauncher
+```
+
+Docker Compose uses `compose.yaml`, persists `/data`, and reads the key from
+`secrets/heed_api_key` (create that file with mode 0600). The Java service is
+containerized; the native Swift agent remains outside Docker on macOS.
+
+The service can also be assembled directly through `HttpAdapter`:
 
 ```java
 final HeedConfig config = new HeedConfig(
@@ -97,8 +111,11 @@ adapter.createContext("/week", weekEndpoint);
 // ... adapter.close() when shutting down
 ```
 
-A launcher is a reasonable next TODO. The bind address must name a
-specific interface; wildcard addresses are rejected at construction
+The bind address must name a specific interface in the Java service;
+wildcard addresses are rejected at construction time. Docker supplies its
+container interface explicitly because the published port is the deployment
+boundary. Missing or blank API-key files fail startup closed.
+
 time, so a typo cannot expose the service on every network the Studio
 happens to be plugged into.
 

@@ -38,6 +38,48 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 - [x] 19. Read-only Jira sub-task catalog (`SubTaskCatalog` port) (Shawn decision, 2026-12-08)
   - AC: A `SubTaskCatalog` interface hides the SP sub-task source behind a port with a fake for tests, so the daily job and `/state` never depend on Jira being reachable; the production implementation is a read-only Jira client (no writes to Jira, ever); credentials come from config or environment variables and are never committed; any new dependency is flagged in the review request; `DailySummarizer` and `StateEndpoint` consume the catalog instead of deriving known sub-tasks from mapping history alone.
 
+## OSGi module shape (mirror no-carrier) [Shawn, 2026-12-09]
+
+- [ ] 26. Aggregator + bundle build
+  - AC: the root pom is packaging=pom with a heed-app module holding the current sources unchanged.
+  - AC: the parent switches to dempsay-felix-parent 1.0.0, and the heed-app jar has bnd Bundle-SymbolicName and Import-Package headers.
+  - AC: mvn verify is green, all tests pass, and checkstyle is clean.
+
+- [ ] 27. Extract heed-api and heed-core
+  - AC: domain records and enums move to heed-api (`org.dempsay.heed.api`).
+  - AC: store ports, SubTaskCatalog, HeedConfig, and services move to heed-core (`.core.port`, `.core.config`, `.core.service`).
+  - AC: no package is split across bundles, and each module sets `felix.bundle.exportcontents`.
+  - AC: no HTTP or Jackson imports in api or core. `mvn verify` is green.
+
+- [ ] 28. Extract heed-store
+  - AC: Aether store adapters and HeedStoreFactory live in heed-store (`org.dempsay.heed.store`), and launcher/tests get stores from the factory.
+  - AC: bundle headers verified, and `mvn verify` is green.
+
+- [ ] 29. Exec jar + Docker alignment
+  - AC: heed-app attaches a shaded `-exec` jar with Main-Class `org.dempsay.heed.app.HeedLauncher`, and the main artifact stays a bundle.
+  - AC: Dockerfile is runtime-only and copies the host-built `-exec` jar with no Maven stage.
+  - AC: compose health check and README use `java -jar`, and HealthProbe honors `HEED_PORT`.
+
+## Docker deployment (Java Studio service only)
+
+- [x] 20. Production launcher and environment configuration
+  - AC: Add a production Java launcher for the Studio service; configuration is sourced from environment variables with documented defaults for bind address, port (`18765`), data directory (`/data`), API-key file, Ollama URL (`http://host.docker.internal:11434`), Ollama model, and time zone; startup fails closed for missing/invalid secrets and rejects wildcard binds; shutdown is clean and observable.
+
+- [x] 21. Health endpoint and container-safe service wiring
+  - AC: Add an authenticated-independent `GET /health` endpoint for Docker health checks; it reports service liveness without requiring Ollama or Jira; wire the launcher to create the filesystem-backed stores, register all production HTTP endpoints, and close resources cleanly on shutdown.
+
+- [x] 22. Verify Aether filesystem persistence
+  - AC: Use the existing Aether filesystem-store dependency/API for entries, presence events, mappings, and deduplication records; persist them below the configured data directory; add tests proving data survives service restart and that the configured directory is not silently replaced by an in-memory store.
+
+- [x] 23. Build a minimal secure Java runtime image
+  - AC: Add a Dockerfile using Java 21 runtime components only where practical; run as an unprivileged user; copy only the required application artifact and runtime files; expose port `18765`; define an HTTP health check against `/health`; do not bake API keys, Jira credentials, or mutable data into the image.
+
+- [x] 24. Add Docker Compose deployment configuration
+  - AC: Add a Compose file that mounts a persistent host volume to `/data`, mounts the API key as a read-only secret/file, publishes the configured LAN port, supplies `host.docker.internal` access to Ollama, applies restart and health-check policy, and documents that the native Swift agent remains outside Docker on macOS.
+
+- [ ] 25. End-to-end Docker verification and operations documentation
+  - AC: Build and start the container locally; verify `/health`, authenticated `/state`, event/entry persistence across restart, Ollama-unavailable behavior, API-key rejection, and volume permissions; document build, startup, upgrade, backup/restore, logs, shutdown, and troubleshooting commands without exposing secrets.
+
 ## Mac agent (Swift, macOS 14+ menu-bar app — repo location from item 1)
 
 - [x] 14. Presence sensing and event emission

@@ -65,6 +65,18 @@ public final class HttpAdapter implements AutoCloseable {
     }
 
     /**
+     * Creates a context whose handler is not API-key protected.
+     *
+     * @param path context path
+     * @param handler handler to run
+     * @since 1.1.0
+     */
+    public void createUnauthenticatedContext(final String path,
+            final HttpHandler handler) {
+        server.createContext(path, handler);
+    }
+
+    /**
      * Creates a context whose handler runs only for requests carrying a
      * valid API key; all other requests are answered 401.
      *
