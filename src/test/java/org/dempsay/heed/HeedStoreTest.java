@@ -12,8 +12,13 @@ import java.util.Set;
 import org.junit.Before;
 import org.junit.Test;
 
+import org.dempsay.aether.api.access.AetherPrincipal;
+import org.dempsay.aether.api.failure.AetherFailure;
+import org.dempsay.aether.api.failure.AetherResponses;
+import org.dempsay.aether.api.store.AetherPersisted;
 import org.dempsay.aether.api.store.AetherResourceStore;
 import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
+import org.dempsay.utils.exceptional.api.ExceptionalListener;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
@@ -186,5 +191,44 @@ public class HeedStoreTest {
         final ExceptionalResponse<List<PromptReply>> missing = replies.findById("no-such-id");
         assertTrue(missing.wasNoError());
         assertTrue(missing.response().isEmpty());
+    }
+
+    /**
+     * A backing store failure other than a miss propagates as a
+     * failure response rather than an empty success.
+     *
+     * @since 1.0.0
+     */
+    @Test
+    public void findByIdPropagatesBackingStoreFailures() {
+        final AetherPresenceEventStore brokenEvents =
+                new AetherPresenceEventStore(new FailingReadStore<>());
+        assertTrue(brokenEvents.findById("evt-1").wasError());
+
+        final AetherCheckInEntryStore brokenEntries =
+                new AetherCheckInEntryStore(new FailingReadStore<>());
+        assertTrue(brokenEntries.findById("entry-1").wasError());
+
+        final AetherPromptReplyStore brokenReplies =
+                new AetherPromptReplyStore(new FailingReadStore<>());
+        assertTrue(brokenReplies.findById("reply-1").wasError());
+    }
+
+    /**
+     * In-memory store whose reads always fail, standing in for a
+     * durable store outage.
+     *
+     * @param <T> domain resource type
+     * @since 1.0.0
+     */
+    private static final class FailingReadStore<T> extends InMemoryAetherResourceStore<T> {
+
+        @Override
+        public ExceptionalResponse<AetherPersisted<T>> read(
+                final ExceptionalListener onError,
+                final AetherPrincipal principal,
+                final String id) {
+            return AetherResponses.fail(onError, AetherFailure.Internal, "read failed");
+        }
     }
 }

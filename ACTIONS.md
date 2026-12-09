@@ -614,3 +614,29 @@ see TODO.md for what needs doing next.
 - Checked off TODO item 12; committing only this item's files
   (WeeklyReport, Redaction, WeeklyRollup, WeekEndpoint,
   WeeklyRollupTest, WeekEndpointTest, TODO.md, ACTIONS.md).
+
+## Housekeeping — Aether*Store.findById O(n) lookup (2026-12-09)
+
+- Investigated the Aether API surface via javap and extracted
+  sources (`/tmp/aether-src`): `AetherResourceStore.read(onError,
+  principal, id)` returns `ExceptionalResponse<AetherPersisted<T>>`
+  and a missing id fails with `AetherFailure.NotFound`, delivered
+  to the listener as an `AetherException`. Aether HAS a true
+  get-by-id, so this is the primary path, not the item-13 fallback.
+- Rewrote `findById` in all three stores (`AetherPresenceEventStore`,
+  `AetherCheckInEntryStore`, `AetherPromptReplyStore`) from
+  list-then-filter to `store.read` with a capturing listener
+  (`AtomicReference<Exception>`): known id -> success with a
+  one-element list; NotFound -> success with an empty list (port
+  contract); any other failure -> failure response.
+- Verified behavior is unchanged under the `CheckingAetherResourceStore`
+  wiring (denied read -> NotFound -> empty; denied list -> empty) and
+  that no caller can pass a null id (domain records enforce non-null;
+  `correctsId()` is guarded by `Objects.nonNull`).
+- Added `findByIdPropagatesBackingStoreFailures` to `HeedStoreTest`
+  with a `FailingReadStore` (reads always fail) covering all three
+  stores; known-id and missing-id cases are already covered by the
+  existing assertions.
+- `mvn -q verify`: green — full suite passes, checkstyle clean.
+- Checked off the TODO housekeeping item; committing only this
+  item's files (three stores, HeedStoreTest, TODO.md, ACTIONS.md).

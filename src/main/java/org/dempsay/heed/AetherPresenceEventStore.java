@@ -1,8 +1,11 @@
 package org.dempsay.heed;
 
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.dempsay.aether.api.access.AetherPrincipal;
+import org.dempsay.aether.api.failure.AetherException;
+import org.dempsay.aether.api.failure.AetherFailure;
 import org.dempsay.aether.api.store.AetherPersisted;
 import org.dempsay.aether.api.store.AetherResourceStore;
 import org.dempsay.utils.exceptional.api.ExceptionalListener;
@@ -53,11 +56,19 @@ public final class AetherPresenceEventStore implements PresenceEventStore {
 
     @Override
     public ExceptionalResponse<List<PresenceEvent>> findById(final String id) {
-        return store.list(IGNORE, PRINCIPAL)
-                .then(persisted -> persisted.stream()
-                        .map(AetherPersisted::resource)
-                        .filter(event -> event.id().equals(id))
-                        .toList());
+        final AtomicReference<Exception> failure = new AtomicReference<>();
+        final ExceptionalResponse<AetherPersisted<PresenceEvent>> found =
+                store.read(failure::set, PRINCIPAL, id);
+        if (found.wasNoError()) {
+            return ExceptionalResponse.success(List.of(found.response().resource()));
+        }
+        // A missing id is an empty success per the port contract; any
+        // other failure propagates so callers never mistake it for one.
+        if (failure.get() instanceof AetherException aether
+                && aether.failure() == AetherFailure.NotFound) {
+            return ExceptionalResponse.success(List.of());
+        }
+        return ExceptionalResponse.failure();
     }
 
     @Override
