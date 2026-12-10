@@ -81,12 +81,15 @@ entry point. Defaults are `HEED_BIND_ADDRESS=127.0.0.1`, `HEED_PORT=18765`,
 
 ```bash
 HEED_API_KEY_FILE=/path/to/heed_api_key \
-  java -cp 'target/classes:target/dependency/*' org.dempsay.heed.HeedLauncher
+  java -jar heed-app/target/heed-app-1.1.0-SNAPSHOT-exec.jar
 ```
 
 Docker Compose uses `compose.yaml`, persists `/data`, and reads the key from
-`secrets/heed_api_key` (create that file with mode 0600). The Java service is
-containerized; the native Swift agent remains outside Docker on macOS.
+`secrets/heed_api_key` (create that file with mode 0600). The image is
+runtime-only — there is no Maven stage in the Dockerfile — so build the
+`-exec` jar on the host first (`mvn install`), then `docker compose up`. The
+Java service is containerized; the native Swift agent remains outside Docker on
+macOS.
 
 The service can also be assembled directly through `HttpAdapter`:
 

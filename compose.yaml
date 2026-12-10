@@ -19,7 +19,7 @@ services:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
     healthcheck:
-      test: ["CMD", "java", "-cp", "/app/classes:/app/dependency/*", "org.dempsay.heed.HealthProbe"]
+      test: ["CMD", "java", "-jar", "/app/heed.jar", "--probe"]
       interval: 30s
       timeout: 5s
       retries: 3

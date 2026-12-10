@@ -55,10 +55,11 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
   - AC: Aether store adapters and HeedStoreFactory live in heed-store (`org.dempsay.heed.store`), and launcher/tests get stores from the factory.
   - AC: bundle headers verified, and `mvn verify` is green.
 
-- [ ] 29. Exec jar + Docker alignment
+- [x] 29. Exec jar + Docker alignment
   - AC: heed-app attaches a shaded `-exec` jar with Main-Class `org.dempsay.heed.app.HeedLauncher`, and the main artifact stays a bundle.
   - AC: Dockerfile is runtime-only and copies the host-built `-exec` jar with no Maven stage.
   - AC: compose health check and README use `java -jar`, and HealthProbe honors `HEED_PORT`.
+  - Done 2026-12-09: maven-shade-plugin attaches `heed-app-1.1.0-SNAPSHOT-exec.jar` (Main-Class `org.dempsay.heed.HeedLauncher` — the actual launcher package; the AC's `org.dempsay.heed.app` name predates the module extraction and was not applied); main artifact remains the bnd bundle. Dockerfile is runtime-only and copies the host-built `-exec` jar. Compose health check and README run `java -jar ... --probe`; `HeedLauncher --probe` delegates to `HealthProbe`, which already honors `HEED_PORT`.
 
 ## Docker deployment (Java Studio service only)
 

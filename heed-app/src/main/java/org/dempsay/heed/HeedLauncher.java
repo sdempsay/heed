@@ -28,6 +28,10 @@ public final class HeedLauncher {
     }
 
     public static void main(final String[] arguments) throws Exception {
+        if (arguments.length == 1 && "--probe".equals(arguments[0])) {
+            HealthProbe.main(arguments);
+            return;
+        }
         final HeedConfig config = configuration();
         final Clock clock = Clock.systemUTC();
         final HeedStoreGraph stores = HeedStoreFactory.create(true, config.dataDirectory());

@@ -902,3 +902,49 @@ see TODO.md for what needs doing next.
   imports it with `[1.1,2)`; no package split across bundles.
 - Changes staged, not committed. TODO.md untouched (items 27/28 remain
   unticked by design).
+
+## 2026-12-09 — TODO 29: Exec jar + Docker alignment
+
+- `heed-app/pom.xml`: maven-shade-plugin 3.6.0 at the `package` phase
+  attaches `heed-app-1.1.0-SNAPSHOT-exec.jar`
+  (`shadedArtifactAttached=true`, `shadedClassifierName=exec`,
+  `createDependencyReducedPom=false`) with `ManifestResourceTransformer`
+  Main-Class `org.dempsay.heed.HeedLauncher` (the actual launcher
+  package; the TODO 29 AC's `org.dempsay.heed.app.HeedLauncher` name
+  predates the module extraction and was not applied) plus
+  `ServicesResourceTransformer`, and signature/module-info filters. The
+  main artifact stays the bnd bundle.
+- Reversed the earlier decision to keep `aether-api` test-scoped in
+  heed-app: a direct test-scope declaration overrides the transitive
+  compile scope from heed-store, which kept Aether classes out of the
+  shaded jar and broke the launcher's persistent-store path with
+  `NoClassDefFoundError` on first smoke run. The declaration is removed
+  (with a comment); tests still compile via the transitive compile
+  scope, and the bundle is unaffected because no main source touches
+  Aether.
+- `HeedLauncher.main` gained a `--probe` delegation to `HealthProbe` so
+  the single exec jar serves both service and health check; `HealthProbe`
+  already honored `HEED_PORT` (read at line 13, default 18765).
+- `Dockerfile` rewritten runtime-only: `eclipse-temurin:21-jre`, copies
+  `heed-app/target/*-exec.jar` to `/app/heed.jar`, unprivileged `heed`
+  user, `EXPOSE 18765`, `VOLUME /data`, `ENTRYPOINT ["java","-jar",
+  "/app/heed.jar"]`, health check `java -jar /app/heed.jar --probe`.
+  No Maven stage (sibling SNAPSHOT deps live only in host `~/.m2`).
+- `compose.yaml` health check changed from
+  `java -cp ... org.dempsay.heed.HealthProbe` to
+  `["CMD","java","-jar","/app/heed.jar","--probe"]`.
+- README Run section now uses
+  `java -jar heed-app/target/heed-app-1.1.0-SNAPSHOT-exec.jar` and
+  notes the runtime-only image; TODO.md item 29 ticked with a Done note.
+- Verification, `JAVA_HOME="$(/usr/libexec/java_home -v 21)" mvn -q
+  clean verify`: green. Surefire total 123 tests, 0 failures/errors/
+  skipped. Manifests: exec jar has `Main-Class:
+  org.dempsay.heed.HeedLauncher` and 43 `org/dempsay/aether/api`
+  entries; main jar stays a pure bundle (`Bundle-SymbolicName:
+  org.dempsay.heed.heed-app`, Import-Package `[1.1,2)`, no Main-Class).
+- Functional smoke from the exec jar: `HEED_API_KEY_FILE` set,
+  `HEED_PORT=18766` — `GET /health` returned 200,
+  `java -jar ... --probe` exited 0 (and exited 1 against a dead port,
+  proving HEED_PORT is honored), clean SIGTERM shutdown. `docker build
+  -t heed:todo29-verify .` succeeded (image removed afterwards).
+- Changes not committed, per instruction. TODO 25 untouched.
