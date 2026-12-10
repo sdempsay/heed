@@ -63,6 +63,15 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 
 ## Docker deployment (Java Studio service only)
 
+- [ ] 30. Maintain a restrictive Docker build context
+  - AC: Keep `.dockerignore` limited to the Dockerfile and the host-built executable jar; exclude repository metadata, build directories, and secrets from the Docker build context.
+
+- [ ] 31. Make the executable-jar Docker copy unambiguous
+  - AC: Ensure `COPY heed-app/target/*-exec.jar` cannot fail or select the wrong artifact when multiple executable jars exist; either use an unambiguous artifact name or require and document a clean build immediately before `docker build`.
+
+- [ ] 32. Add Docker/launcher verification coverage
+  - AC: Add a focused test or smoke check covering `HeedLauncher --probe`, including the `HEED_PORT` override and a failing probe against an unavailable service.
+
 - [x] 20. Production launcher and environment configuration
   - AC: Add a production Java launcher for the Studio service; configuration is sourced from environment variables with documented defaults for bind address, port (`18765`), data directory (`/data`), API-key file, Ollama URL (`http://host.docker.internal:11434`), Ollama model, and time zone; startup fails closed for missing/invalid secrets and rejects wildcard binds; shutdown is clean and observable.
 
@@ -94,10 +103,16 @@ Implementation order, derived from PRD.md v0.2. Backend first: the Swift agent d
 
 ## Documentation
 
+- [ ] 33. Reconcile Docker build documentation
+  - AC: Use one documented host build command consistently in the README, Dockerfile comments, and operational instructions; currently the Dockerfile requires `mvn clean install` while the general README build section says `mvn install`.
+
 - [x] 17. README
   - AC: Written after the service skeleton exists so jokes reference real behavior; carries the same voice as the `exceptional` and `no-carrier` READMEs (hook, vibe section, self-aware humor about check-ins that ping you when you're gone, light technical voice — not corporate, not dry); documents build, run, and the HTTP contract.
 
 ## Housekeeping
+
+- [ ] 34. Correct stale TODO 29 history
+  - AC: Remove or correct the stale `Changes not committed, per instruction` wording in the TODO 29 history entry in `ACTIONS.md`.
 
 - [x] Untrack `target/` build artifacts (41 files tracked since the baseline commit) and add a `.gitignore` for it (found during the TODO 2 code review, 2026-12-07). (Landed 50f5dc6.)
 - [x] Restore the dropped tests: multiple sub-task splits, correction-append, and negative split minutes rejected (dropped during the item-3 Aether follow-up, 2026-12-07). Item-6 endpoint tests now cover multiple splits, correction append, and negative split minutes; confirm and tick. (Confirmed 2026-12-09: covered by `CheckInEntriesEndpointTest` — `acceptsEntryWithSplits`, `correctionAppendsNewEntryReferencingOriginal`, and the negative-split case in `rejectsMalformedEntry`; `mvn verify` green.)

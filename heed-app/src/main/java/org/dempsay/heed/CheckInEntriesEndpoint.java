@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Objects;
@@ -23,11 +24,8 @@ import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
 
 /**
- * Handles {@code POST /entries}: a check-in record posted by the agent
- * (PRD 5.3).
- *
- * <p>Any method other than POST is answered 405 with an {@code Allow:
- * POST} header before the body is read or parsed (HTTP contract).
+ * Handles {@code POST /entries}: a check-in record posted by the agent,
+ * and {@code GET /entries}: authenticated recent check-ins for the UI.
  *
  * <p>The presence window is never taken from the wire (PRD 5.3,
  * 2026-12-08): the service derives it from the presence events it has
@@ -67,6 +65,23 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
     private final Clock clock;
     private final Duration maxClockSkew;
     private final OllamaClient ollama;
+    private final ZoneId displayZone;
+
+    /**
+     * Creates an endpoint using UTC as the display zone.
+     *
+     * @param store check-in entry store
+     * @param events presence event store
+     * @param clock service clock
+     * @param maxClockSkew tolerated clock skew
+     * @param ollama notes parser
+     * @since 1.0.0
+     */
+    public CheckInEntriesEndpoint(final CheckInEntryStore store,
+            final PresenceEventStore events, final Clock clock,
+            final Duration maxClockSkew, final OllamaClient ollama) {
+        this(store, events, clock, maxClockSkew, ollama, ZoneId.of("UTC"));
+    }
 
     /**
      * Creates an endpoint persisting through the given store ports.
@@ -80,18 +95,23 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
      */
     public CheckInEntriesEndpoint(final CheckInEntryStore store,
             final PresenceEventStore events,
-            final Clock clock, final Duration maxClockSkew, final OllamaClient ollama) {
+            final Clock clock, final Duration maxClockSkew, final OllamaClient ollama,
+            final ZoneId displayZone) {
         this.store = Objects.requireNonNull(store, "store");
         this.events = Objects.requireNonNull(events, "events");
         this.clock = Objects.requireNonNull(clock, "clock");
         this.maxClockSkew = Objects.requireNonNull(maxClockSkew, "maxClockSkew");
         this.ollama = Objects.requireNonNull(ollama, "ollama");
+        this.displayZone = Objects.requireNonNull(displayZone, "displayZone");
     }
 
     @Override
     public void handle(final HttpExchange exchange) throws IOException {
-        // Any method other than POST: 405 with an Allow header, before
-        // the body is read or parsed (HTTP contract).
+        if ("GET".equals(exchange.getRequestMethod())
+                && Objects.nonNull(query(exchange, "day"))) {
+            handleGet(exchange);
+            return;
+        }
         if (!"POST".equals(exchange.getRequestMethod())) {
             exchange.getResponseHeaders().set("Allow", "POST");
             send(exchange, 405);
@@ -188,6 +208,43 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
         send(exchange, 200);
     }
 
+    private void handleGet(final HttpExchange exchange) throws IOException {
+        final String requestedDay = query(exchange, "day");
+        final LocalDate day = Objects.isNull(requestedDay) || "today".equals(requestedDay)
+                ? LocalDate.now(clock.withZone(displayZone))
+                : ExceptionalSupplier.of(() -> LocalDate.parse(requestedDay)).execute().response();
+        if (Objects.isNull(day)) {
+            send(exchange, 400);
+            return;
+        }
+        final ExceptionalResponse<List<CheckInEntry>> found = store.findAll();
+        if (found.wasError()) {
+            send(exchange, 500);
+            return;
+        }
+        final List<EntryView> result = found.response().stream()
+                .filter(entry -> LocalDate.ofInstant(entry.timestamp(), displayZone).equals(day))
+                .sorted((left, right) -> right.timestamp().compareTo(left.timestamp()))
+                .map(EntryView::from)
+                .toList();
+        final ExceptionalResponse<byte[]> body = ExceptionalSupplier.of(
+                () -> MAPPER.writeValueAsBytes(result)).execute();
+        if (body.wasError()) {
+            send(exchange, 500);
+            return;
+        }
+        send(exchange, 200, body.response());
+    }
+
+    private static String query(final HttpExchange exchange, final String name) {
+        return exchange.getRequestURI().getQuery() == null ? null
+                : java.util.Arrays.stream(exchange.getRequestURI().getQuery().split("&"))
+                        .map(part -> part.split("=", 2))
+                        .filter(part -> part.length == 2 && name.equals(part[0]))
+                        .map(part -> part[1])
+                        .findFirst().orElse(null);
+    }
+
     private static ExceptionalResponse<ValidatedEntry> validateEntry(final String body) {
         return ExceptionalSupplier.of(() -> {
             final EntryWire wire = MAPPER.readValue(body, EntryWire.class);
@@ -232,6 +289,14 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
                 parsed);
     }
 
+    private static void send(final HttpExchange exchange, final int status, final byte[] body)
+            throws IOException {
+        exchange.getResponseHeaders().set("Content-Type", "application/json");
+        exchange.sendResponseHeaders(status, body.length);
+        exchange.getResponseBody().write(body);
+        exchange.close();
+    }
+
     private static void send(final HttpExchange exchange, final int status) throws IOException {
         exchange.sendResponseHeaders(status, -1);
         exchange.close();
@@ -267,3 +332,9 @@ public final class CheckInEntriesEndpoint implements HttpHandler {
         }
     }
 }
+
+    record EntryView(String id, Instant timestamp, String notes, List<SubTaskSplit> splits) {
+        static EntryView from(final CheckInEntry entry) {
+            return new EntryView(entry.id(), entry.timestamp(), entry.notes(), entry.splits());
+        }
+    }

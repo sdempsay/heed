@@ -215,7 +215,8 @@ public actor StatePoller {
             return Result(outcome: .suppressed(reason), nextDelaySeconds: delay)
         case .prompt(let policy, let text, let awayWindow):
             let prompt = PendingPrompt(
-                text: text, policy: policy, awayWindow: awayWindow, receivedAt: now())
+                text: text, policy: policy, awayWindow: awayWindow, receivedAt: now(),
+                initialNotes: state.latestCheckIn)
             let accepted = await sink.receive(prompt)
             return Result(outcome: accepted ? .prompted(policy) : .alreadyPending,
                           nextDelaySeconds: delay)

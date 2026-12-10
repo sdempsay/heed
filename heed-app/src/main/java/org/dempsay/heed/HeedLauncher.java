@@ -56,7 +56,7 @@ public final class HeedLauncher {
         adapter.createContext("/events", new PresenceEventsEndpoint(events, clock,
                 config.maxClockSkew(), summarizer));
         adapter.createContext("/entries", new CheckInEntriesEndpoint(entries, events,
-                clock, config.maxClockSkew(), ollama));
+                clock, config.maxClockSkew(), ollama, config.workingHours().zone()));
         adapter.createContext("/replies", new PromptRepliesEndpoint(replies, clock,
                 config.maxClockSkew()));
         adapter.createContext("/week", new WeekEndpoint(new WeeklyRollup(entries,

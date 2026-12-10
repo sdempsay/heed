@@ -60,10 +60,10 @@ public final class MenuBarPromptController {
 
     private func updateBadge(hasPending: Bool, warning: String?) {
         guard let button = statusItem.button else { return }
-        let symbol = MenuBarAppearance.symbolName(hasPending: hasPending, warning: warning)
-        button.image = NSImage(systemSymbolName: symbol, accessibilityDescription: warning ?? "Heed check-in")
-        button.title = hasPending ? " 1" : ""
-        button.toolTip = warning
+        button.image = HeedIcon.menuBarImage(hasPending: hasPending, warning: warning)
+        button.image?.isTemplate = false
+        button.title = ""
+        button.toolTip = warning ?? (hasPending ? "Heed check-in pending" : "Heed")
     }
 }
 
@@ -73,6 +73,7 @@ struct PromptPopoverView: View {
     @ObservedObject var center: PromptCenter
     @ObservedObject var syncStatus: SyncStatusModel
     @State private var notes = ""
+    @State private var initializedPromptID: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -89,6 +90,11 @@ struct PromptPopoverView: View {
                         .foregroundStyle(.secondary)
                 }
                 TextField("What are you working on?", text: $notes)
+                    .onAppear {
+                        guard initializedPromptID != prompt.id else { return }
+                        initializedPromptID = prompt.id
+                        notes = center.suggestedNotes ?? ""
+                    }
                     .onSubmit(send)
                 HStack {
                     Button("Send", action: send)
@@ -107,6 +113,13 @@ struct PromptPopoverView: View {
                 }
             } else {
                 Text("No check-in pending.")
+                Button("Force check-in") {
+                    Task { _ = await center.forceCheckIn() }
+                }
+            }
+            Divider()
+            Button("Quit Heed") {
+                NSApp.terminate(nil)
             }
         }
         .padding()

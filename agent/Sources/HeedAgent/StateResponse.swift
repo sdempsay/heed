@@ -42,17 +42,20 @@ public struct AwayWindow: Sendable, Equatable, Decodable {
 public struct StateResponse: Sendable, Equatable, Decodable {
     public let policy: PromptPolicy
     public let prompt: String?
+    public let latestCheckIn: String?
     public let configVersion: String?
     public let config: AgentConfig?
     public let awayWindow: AwayWindow?
 
     public init(policy: PromptPolicy,
                 prompt: String? = nil,
+                latestCheckIn: String? = nil,
                 configVersion: String? = nil,
                 config: AgentConfig? = nil,
                 awayWindow: AwayWindow? = nil) {
         self.policy = policy
         self.prompt = prompt
+        self.latestCheckIn = latestCheckIn
         self.configVersion = configVersion
         self.config = config
         self.awayWindow = awayWindow

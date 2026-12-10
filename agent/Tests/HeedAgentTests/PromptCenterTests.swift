@@ -45,6 +45,29 @@ final class PromptCenterTests: XCTestCase {
         XCTAssertEqual(notifier.posted, ["A"])
     }
 
+    func testForceCheckInCreatesPromptWithoutPolicyGating() async {
+        let center = makeCenter()
+
+        let created = await center.forceCheckIn()
+
+        XCTAssertTrue(created)
+        XCTAssertEqual(center.pending?.policy, .ask)
+        XCTAssertEqual(center.pending?.text, HeedDefaults.cannedPrompt)
+        XCTAssertEqual(center.pending?.receivedAt, at)
+        XCTAssertEqual(notifier.posted.count, 1)
+    }
+
+    func testForceCheckInDoesNotReplaceExistingPrompt() async {
+        let center = makeCenter()
+        _ = await center.receive(prompt("A"))
+
+        let created = await center.forceCheckIn()
+
+        XCTAssertFalse(created)
+        XCTAssertEqual(center.pending?.id, "A")
+        XCTAssertEqual(notifier.posted, ["A"])
+    }
+
     func testPromptStaysPendingUntilAnswered() async {
         let center = makeCenter()
         _ = await center.receive(prompt("A"))

@@ -44,6 +44,9 @@ public final class PromptCenter: ObservableObject, PromptReceiving {
     /// new prompt.
     @Published public private(set) var lastError: PromptAnswerError?
 
+    /// Text used to prefill the next editable check-in.
+    @Published public private(set) var suggestedNotes: String?
+
     /// Called after a prompt is answered so the caller can refresh `/state`.
     public var onAnswered: (@MainActor () async -> Void)?
 
@@ -66,11 +69,27 @@ public final class PromptCenter: ObservableObject, PromptReceiving {
     }
 
     public func receive(_ prompt: PendingPrompt) async -> Bool {
+        await receive(prompt, initialNotes: nil)
+    }
+
+    private func receive(_ prompt: PendingPrompt, initialNotes: String?) async -> Bool {
         guard pending == nil else { return false }
         pending = prompt
+        suggestedNotes = initialNotes ?? prompt.initialNotes
         lastError = nil
         await notifier.post(prompt)
         return true
+    }
+
+    /// Creates a user-requested check-in without consulting prompt policy,
+    /// working hours, presence, or idle state. The normal answer path then
+    /// submits it as an entry.
+    @discardableResult
+    public func forceCheckIn(latestCheckIn: String? = nil) async -> Bool {
+        await receive(PendingPrompt(
+            text: HeedDefaults.cannedPrompt,
+            policy: .ask,
+            receivedAt: now()), initialNotes: latestCheckIn)
     }
 
     /// Answers the pending prompt. When `promptID` is given (notification

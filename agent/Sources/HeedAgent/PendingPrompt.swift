@@ -9,17 +9,20 @@ public struct PendingPrompt: Sendable, Equatable, Identifiable {
     public let policy: PromptPolicy
     public let awayWindow: AwayWindow?
     public let receivedAt: Date
+    public let initialNotes: String?
 
     public init(id: String = UUID().uuidString.uppercased(),
                 text: String,
                 policy: PromptPolicy,
                 awayWindow: AwayWindow? = nil,
-                receivedAt: Date) {
+                receivedAt: Date,
+                initialNotes: String? = nil) {
         self.id = id
         self.text = text
         self.policy = policy
         self.awayWindow = awayWindow
         self.receivedAt = receivedAt
+        self.initialNotes = initialNotes
     }
 }
 

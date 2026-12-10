@@ -160,7 +160,7 @@ public final class StateEndpoint implements HttpHandler {
         final ExceptionalResponse<byte[]> rendered = render(
                 scheduler.decision(clock.instant(), observed.response(),
                         recorded.response(), replied.response()),
-                subTasks);
+                subTasks, recorded.response());
         if (rendered.wasError()) {
             send(exchange, 500);
             return;
@@ -169,16 +169,24 @@ public final class StateEndpoint implements HttpHandler {
     }
 
     private ExceptionalResponse<byte[]> render(final Decision decision,
-            final List<SubTask> subTasks) {
+            final List<SubTask> subTasks, final List<CheckInEntry> entries) {
         final List<SubTask> sorted = Objects.isNull(subTasks)
                 ? null
                 : openSubTasks(subTasks);
         // Phrase the prompt only when one is due; Ollama falls back to a
         // canned prompt on any failure so a prompt is never suppressed.
         final String prompt = prompt(decision, sorted);
+        final String latest = latestEntryText(entries);
         return ExceptionalSupplier.of(() -> MAPPER.writeValueAsBytes(
                 new StateWire(decision.policy().wire(), awayWindow(decision),
-                        prompt, sorted))).execute();
+                        prompt, latest, sorted))).execute();
+    }
+
+    private static String latestEntryText(final List<CheckInEntry> entries) {
+        return entries.stream()
+                .max(Comparator.comparing(CheckInEntry::timestamp))
+                .map(CheckInEntry::notes)
+                .orElse(null);
     }
 
     private String prompt(final Decision decision, final List<SubTask> subTasks) {
@@ -245,7 +253,7 @@ public final class StateEndpoint implements HttpHandler {
     // prompt is due (ask or away-recovery).
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record StateWire(String policy, AwayWindowWire awayWindow, String prompt,
-            List<SubTask> subTasks) {
+            String latestCheckIn, List<SubTask> subTasks) {
     }
 
     record AwayWindowWire(String start, String end) {

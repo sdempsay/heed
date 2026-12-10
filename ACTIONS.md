@@ -1,5 +1,12 @@
 # ACTIONS — heed
 
+## 2026-12-10 — Force check-in from the menu bar
+
+- Added `PromptCenter.forceCheckIn()`, which creates a normal pending check-in without consulting working hours, presence, idle state, or backend prompt policy. It still uses the existing answer/delivery path and one-pending-prompt rule.
+- Added a `Force check-in` button to the empty menu-bar popover.
+- Added tests for creation, canned text/timestamp, notification, and refusal to replace an existing prompt.
+- Verification: `swift test` green (136 tests).
+
 Running log of work done in this repo. Read this first to establish history;
 see TODO.md for what needs doing next.
 
@@ -951,3 +958,7 @@ see TODO.md for what needs doing next.
   proving HEED_PORT is honored), clean SIGTERM shutdown. `docker build
   -t heed:todo29-verify .` succeeded (image removed afterwards).
 - Committed in `47bc17f`; TODO 25 remains untouched.
+
+Follow-up TODOs added after review: keep the Docker context constrained, document
+one canonical clean-build command, guard the executable-jar wildcard assumption,
+cover the `--probe` branch, and remove stale history wording.

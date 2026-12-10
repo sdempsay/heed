@@ -56,7 +56,7 @@ Java 21, Maven, and the `dempsay` parent plus `exceptional` /
 `dempsay.org` ecosystem):
 
 ```bash
-mvn install
+mvn clean install
 ```
 
 That runs the test suite — endpoint tests stand up a real
