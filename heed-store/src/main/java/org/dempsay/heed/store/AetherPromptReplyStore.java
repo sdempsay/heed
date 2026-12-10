@@ -1,4 +1,4 @@
-package org.dempsay.heed;
+package org.dempsay.heed.store;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;

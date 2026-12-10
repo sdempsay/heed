@@ -22,14 +22,16 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import org.dempsay.aether.api.store.AetherResourceStore;
-import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
 import org.dempsay.heed.api.CheckInEntry;
 import org.dempsay.heed.api.PresenceEvent;
 import org.dempsay.heed.api.PresenceEventType;
 import org.dempsay.heed.api.SubTaskSplit;
 import org.dempsay.heed.api.WorkingHours;
 import org.dempsay.heed.core.config.HeedConfig;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.PresenceEventStore;
+import org.dempsay.heed.store.HeedStoreFactory;
+import org.dempsay.heed.store.HeedStoreGraph;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
@@ -50,8 +52,8 @@ public class CheckInEntriesEndpointTest {
     /** Timeout keeping the stubbed Ollama calls from ever stalling a test. */
     private static final Duration OLLAMA_TIMEOUT = Duration.ofSeconds(3);
 
-    private AetherCheckInEntryStore store;
-    private AetherPresenceEventStore eventStore;
+    private CheckInEntryStore store;
+    private PresenceEventStore eventStore;
     private HttpAdapter adapter;
     private StubOllama ollama;
 
@@ -67,11 +69,9 @@ public class CheckInEntriesEndpointTest {
     @Before
     public void setUp() throws Exception {
         ollama = StubOllama.start(StubOllama.Mode.HEALTHY);
-        final AetherResourceStore<CheckInEntry> entryStore = new InMemoryAetherResourceStore<>();
-        store = new AetherCheckInEntryStore(entryStore);
-        final AetherResourceStore<PresenceEvent> eventResourceStore =
-                new InMemoryAetherResourceStore<>();
-        eventStore = new AetherPresenceEventStore(eventResourceStore);
+        final HeedStoreGraph stores = HeedStoreFactory.create(false, null);
+        store = stores.entries();
+        eventStore = stores.presenceEvents();
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
                 InetAddress.getLoopbackAddress(),
                 0,
@@ -503,12 +503,9 @@ public class CheckInEntriesEndpointTest {
     public void rejectsEntryBeyondClockSkew() throws Exception {
         // Fixed Studio clock: anything after 2026-12-07T15:00:00Z + 5 min
         // of tolerated skew is agent-clock skew.
-        final AetherResourceStore<CheckInEntry> entryStore = new InMemoryAetherResourceStore<>();
-        final AetherCheckInEntryStore skewedStore = new AetherCheckInEntryStore(entryStore);
-        final AetherResourceStore<PresenceEvent> eventResourceStore =
-                new InMemoryAetherResourceStore<>();
-        final AetherPresenceEventStore skewedEvents =
-                new AetherPresenceEventStore(eventResourceStore);
+        final HeedStoreGraph skewed = HeedStoreFactory.create(false, null);
+        final CheckInEntryStore skewedStore = skewed.entries();
+        final PresenceEventStore skewedEvents = skewed.presenceEvents();
         assertTrue(skewedEvents.append(event("evt-1", PresenceEventType.ACTIVE,
                 Instant.parse("2026-12-07T14:30:00Z"))).wasNoError());
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(

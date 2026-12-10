@@ -859,3 +859,46 @@ see TODO.md for what needs doing next.
   `Private-Package: org.dempsay.heed`.
 - Items 27–29 not touched. Note: the Dockerfile still references the old
   root `target/` layout and will need the item 29 alignment.
+
+## Item 28 — heed-store module + HeedStoreFactory (2026-12-09)
+
+- Extracted the seven Aether store adapters (`AetherPresenceEventStore`,
+  `AetherCheckInEntryStore`, `AetherMappingRecordStore`,
+  `AetherPromptReplyStore`, `AetherDailySummaryStore`,
+  `AetherStructuredRecordStore`, `AetherUnmatchedPostStore`) out of
+  heed-app into a new `heed-store` module under package
+  `org.dempsay.heed.store`. Moves are pure `git mv` renames plus the
+  package-line rewrite; no adapter logic changed.
+- New `HeedStoreFactory` (final, private constructor, static
+  `create(boolean persistent, Path dataDir)`) returns a
+  `HeedStoreGraph` record exposing the seven heed-core port interfaces.
+  Persistent branch builds `FileSystemAetherResourceStore`s under
+  `dataDir/<name>` with the same fixed directory names the launcher used
+  (`presence-events`, `entries`, `mappings`, `replies`, `summaries`,
+  `structured`, `unmatched-posts`) and creates `dataDir` itself;
+  in-memory branch uses `InMemoryAetherResourceStore` and ignores
+  `dataDir`.
+- `HeedLauncher` now obtains stores from the factory; its inline adapter
+  construction, `fs(...)` helper, and `Files.createDirectories` call were
+  removed. The launcher's previously-dead `structured` variable was
+  dropped (verified dead via `git show`); the factory still creates the
+  `structured` directory, so the on-disk layout is unchanged.
+- `HeedStoreTest` moved to heed-store tests (direct adapter
+  construction, exact directory names preserved). The nine heed-app
+  tests were rewritten to port-typed fields fed by
+  `HeedStoreFactory.create(false, null)`; `DailySummarizerTest`'s
+  fault-injection store stays a directly-constructed anonymous
+  `AetherResourceStore` wrapper (aether-api kept test-scoped in
+  heed-app for it).
+- `heed-store/pom.xml`: parent `org.dempsay.heed:heed`, exports
+  `org.dempsay.heed.store` via `felix.bundle.exportcontents` (same
+  pattern as heed-api/heed-core); deps heed-api, heed-core, exceptional,
+  aether-api, aether-store-fs, aether-store-memory (compile) + junit
+  (test). heed-app pom: added heed-store, dropped aether-store-fs and
+  aether-store-memory, aether-api narrowed to test scope.
+- `JAVA_HOME="$(/usr/libexec/java_home -v 21)" mvn clean verify`: green —
+  heed-store 7/7, heed-app 116/116, zero failures. Manifests verified:
+  heed-store exports `org.dempsay.heed.store` (version 1.1.0), heed-app
+  imports it with `[1.1,2)`; no package split across bundles.
+- Changes staged, not committed. TODO.md untouched (items 27/28 remain
+  unticked by design).

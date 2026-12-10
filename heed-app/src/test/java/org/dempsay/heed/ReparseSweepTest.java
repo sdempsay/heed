@@ -15,10 +15,12 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import org.dempsay.aether.api.store.AetherResourceStore;
-import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
 import org.dempsay.heed.api.CheckInEntry;
 import org.dempsay.heed.api.StructuredRecord;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.StructuredRecordStore;
+import org.dempsay.heed.store.HeedStoreFactory;
+import org.dempsay.heed.store.HeedStoreGraph;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
@@ -39,8 +41,8 @@ public class ReparseSweepTest {
     /** Timeout for stubs that answer or refuse promptly. */
     private static final Duration TIMELY_TIMEOUT = Duration.ofSeconds(1);
 
-    private AetherCheckInEntryStore entries;
-    private AetherStructuredRecordStore structured;
+    private CheckInEntryStore entries;
+    private StructuredRecordStore structured;
     private StubOllama ollama;
 
     /**
@@ -50,8 +52,9 @@ public class ReparseSweepTest {
      */
     @Before
     public void setUp() {
-        entries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
-        structured = new AetherStructuredRecordStore(new InMemoryAetherResourceStore<>());
+        final HeedStoreGraph stores = HeedStoreFactory.create(false, null);
+        entries = stores.entries();
+        structured = stores.structured();
     }
 
     /**

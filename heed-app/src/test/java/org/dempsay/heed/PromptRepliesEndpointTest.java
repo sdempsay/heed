@@ -19,12 +19,13 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import org.dempsay.aether.api.store.AetherResourceStore;
-import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
 import org.dempsay.heed.api.PromptReply;
 import org.dempsay.heed.api.ReplyKind;
 import org.dempsay.heed.api.WorkingHours;
 import org.dempsay.heed.core.config.HeedConfig;
+import org.dempsay.heed.core.port.PromptReplyStore;
+import org.dempsay.heed.store.HeedStoreFactory;
+import org.dempsay.heed.store.HeedStoreGraph;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
@@ -39,7 +40,7 @@ public class PromptRepliesEndpointTest {
 
     private static final ZoneId ZONE = ZoneId.of("America/Chicago");
 
-    private AetherPromptReplyStore store;
+    private PromptReplyStore store;
     private HttpAdapter adapter;
 
     /**
@@ -49,8 +50,8 @@ public class PromptRepliesEndpointTest {
      */
     @Before
     public void setUp() {
-        final AetherResourceStore<PromptReply> replyStore = new InMemoryAetherResourceStore<>();
-        store = new AetherPromptReplyStore(replyStore);
+        final HeedStoreGraph stores = HeedStoreFactory.create(false, null);
+        store = stores.replies();
         // Fixed clock well after the fixture timestamps so the skew guard
         // does not reject them; the skew test uses its own adapter.
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
@@ -233,8 +234,8 @@ public class PromptRepliesEndpointTest {
     public void rejectsReplyBeyondClockSkew() throws Exception {
         // Fixed Studio clock: anything after 2026-12-07T15:00:00Z + 5 min
         // of tolerated skew is agent-clock skew.
-        final AetherResourceStore<PromptReply> replyStore = new InMemoryAetherResourceStore<>();
-        final AetherPromptReplyStore skewedStore = new AetherPromptReplyStore(replyStore);
+        final PromptReplyStore skewedStore =
+                HeedStoreFactory.create(false, null).replies();
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
                 InetAddress.getLoopbackAddress(),
                 0,

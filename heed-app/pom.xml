@@ -24,6 +24,11 @@
       <version>1.1.0-SNAPSHOT</version>
     </dependency>
     <dependency>
+      <groupId>org.dempsay.heed</groupId>
+      <artifactId>heed-store</artifactId>
+      <version>1.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
       <groupId>org.dempsay.utils</groupId>
       <artifactId>exceptional</artifactId>
       <version>1.1.0-SNAPSHOT</version>
@@ -32,16 +37,7 @@
       <groupId>org.dempsay.aether</groupId>
       <artifactId>aether-api</artifactId>
       <version>1.1.0-SNAPSHOT</version>
-    </dependency>
-    <dependency>
-      <groupId>org.dempsay.aether</groupId>
-      <artifactId>aether-store-fs</artifactId>
-      <version>1.1.0-SNAPSHOT</version>
-    </dependency>
-    <dependency>
-      <groupId>org.dempsay.aether</groupId>
-      <artifactId>aether-store-memory</artifactId>
-      <version>1.1.0-SNAPSHOT</version>
+      <!-- Test-only: DailySummarizerTest's fault-injection store. -->
       <scope>test</scope>
     </dependency>
     <dependency>

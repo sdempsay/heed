@@ -23,16 +23,20 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import org.dempsay.aether.api.store.AetherResourceStore;
-import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
 import org.dempsay.heed.api.MappingRecord;
 import org.dempsay.heed.api.PresenceEvent;
 import org.dempsay.heed.api.PresenceEventType;
 import org.dempsay.heed.api.SubTask;
 import org.dempsay.heed.api.WorkingHours;
 import org.dempsay.heed.core.config.HeedConfig;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.MappingRecordStore;
+import org.dempsay.heed.core.port.PresenceEventStore;
+import org.dempsay.heed.core.port.PromptReplyStore;
 import org.dempsay.heed.core.port.SubTaskCatalog;
 import org.dempsay.heed.core.service.Scheduler;
+import org.dempsay.heed.store.HeedStoreFactory;
+import org.dempsay.heed.store.HeedStoreGraph;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
@@ -56,11 +60,11 @@ public class StateEndpointTest {
     /** Timeout keeping the stubbed Ollama calls from ever stalling a test. */
     private static final Duration OLLAMA_TIMEOUT = Duration.ofSeconds(3);
 
-    private AetherPresenceEventStore events;
-    private AetherCheckInEntryStore entries;
-    private AetherMappingRecordStore mappings;
+    private PresenceEventStore events;
+    private CheckInEntryStore entries;
+    private MappingRecordStore mappings;
     private FakeSubTaskCatalog catalog;
-    private AetherPromptReplyStore replies;
+    private PromptReplyStore replies;
     private HttpAdapter adapter;
     private StubOllama ollama;
 
@@ -73,11 +77,12 @@ public class StateEndpointTest {
     @Before
     public void setUp() throws Exception {
         ollama = StubOllama.start(StubOllama.Mode.HEALTHY);
-        events = new AetherPresenceEventStore(new InMemoryAetherResourceStore<>());
-        entries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
-        mappings = new AetherMappingRecordStore(new InMemoryAetherResourceStore<>());
+        final HeedStoreGraph stores = HeedStoreFactory.create(false, null);
+        events = stores.presenceEvents();
+        entries = stores.entries();
+        mappings = stores.mappings();
         catalog = new FakeSubTaskCatalog();
-        replies = new AetherPromptReplyStore(new InMemoryAetherResourceStore<>());
+        replies = stores.replies();
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
                 InetAddress.getLoopbackAddress(),
                 0,

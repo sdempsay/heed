@@ -13,13 +13,17 @@ import java.util.List;
 import org.junit.Before;
 import org.junit.Test;
 
-import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
 import org.dempsay.heed.api.CheckInEntry;
 import org.dempsay.heed.api.MappingRecord;
 import org.dempsay.heed.api.PresenceEvent;
 import org.dempsay.heed.api.PresenceEventType;
 import org.dempsay.heed.api.SubTaskSplit;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.MappingRecordStore;
+import org.dempsay.heed.core.port.PresenceEventStore;
 import org.dempsay.heed.core.service.PresenceEventArchiver;
+import org.dempsay.heed.store.HeedStoreFactory;
+import org.dempsay.heed.store.HeedStoreGraph;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
@@ -39,9 +43,9 @@ public class PresenceEventArchiverTest {
     /** Retention window under test; the cutoff is T0 minus this. */
     private static final Duration RETENTION = Duration.ofDays(7);
 
-    private AetherPresenceEventStore presenceEvents;
-    private AetherCheckInEntryStore entries;
-    private AetherMappingRecordStore mappings;
+    private PresenceEventStore presenceEvents;
+    private CheckInEntryStore entries;
+    private MappingRecordStore mappings;
 
     /**
      * Builds the port adapters over fresh in-memory Aether stores.
@@ -50,9 +54,10 @@ public class PresenceEventArchiverTest {
      */
     @Before
     public void setUp() {
-        presenceEvents = new AetherPresenceEventStore(new InMemoryAetherResourceStore<>());
-        entries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
-        mappings = new AetherMappingRecordStore(new InMemoryAetherResourceStore<>());
+        final HeedStoreGraph stores = HeedStoreFactory.create(false, null);
+        presenceEvents = stores.presenceEvents();
+        entries = stores.entries();
+        mappings = stores.mappings();
     }
 
     /**

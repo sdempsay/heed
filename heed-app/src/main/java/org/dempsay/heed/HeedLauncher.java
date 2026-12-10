@@ -7,21 +7,18 @@ import java.nio.file.Path;
 import java.time.Clock;
 import java.util.concurrent.CountDownLatch;
 
-import org.dempsay.aether.api.store.AetherResourceStore;
-import org.dempsay.aether.store.fs.FileSystemAetherResourceStore;
-import org.dempsay.heed.api.CheckInEntry;
-import org.dempsay.heed.api.DailySummary;
-import org.dempsay.heed.api.MappingRecord;
-import org.dempsay.heed.api.PresenceEvent;
-import org.dempsay.heed.api.PromptReply;
-import org.dempsay.heed.api.StructuredRecord;
-import org.dempsay.heed.api.UnmatchedPost;
 import org.dempsay.heed.api.WorkingHours;
 import org.dempsay.heed.core.config.HeedConfig;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.MappingRecordStore;
+import org.dempsay.heed.core.port.PresenceEventStore;
+import org.dempsay.heed.core.port.PromptReplyStore;
 import org.dempsay.heed.core.port.SubTaskCatalog;
 import org.dempsay.heed.core.service.DailySummarizer;
 import org.dempsay.heed.core.service.Scheduler;
 import org.dempsay.heed.core.service.WeeklyRollup;
+import org.dempsay.heed.store.HeedStoreFactory;
+import org.dempsay.heed.store.HeedStoreGraph;
 
 /** Production entry point for the container and foreground service. */
 public final class HeedLauncher {
@@ -32,22 +29,12 @@ public final class HeedLauncher {
 
     public static void main(final String[] arguments) throws Exception {
         final HeedConfig config = configuration();
-        Files.createDirectories(config.dataDirectory());
         final Clock clock = Clock.systemUTC();
-        final AetherPresenceEventStore events = new AetherPresenceEventStore(
-                fs(config, PresenceEvent.class, "presence-events"));
-        final AetherCheckInEntryStore entries = new AetherCheckInEntryStore(
-                fs(config, CheckInEntry.class, "entries"));
-        final AetherMappingRecordStore mappings = new AetherMappingRecordStore(
-                fs(config, MappingRecord.class, "mappings"));
-        final AetherPromptReplyStore replies = new AetherPromptReplyStore(
-                fs(config, PromptReply.class, "replies"));
-        final AetherDailySummaryStore summaries = new AetherDailySummaryStore(
-                fs(config, DailySummary.class, "summaries"));
-        final AetherStructuredRecordStore structured = new AetherStructuredRecordStore(
-                fs(config, StructuredRecord.class, "structured"));
-        final AetherUnmatchedPostStore posts = new AetherUnmatchedPostStore(
-                fs(config, UnmatchedPost.class, "unmatched-posts"));
+        final HeedStoreGraph stores = HeedStoreFactory.create(true, config.dataDirectory());
+        final PresenceEventStore events = stores.presenceEvents();
+        final CheckInEntryStore entries = stores.entries();
+        final MappingRecordStore mappings = stores.mappings();
+        final PromptReplyStore replies = stores.replies();
         final SubTaskCatalog catalog = JiraSubTaskCatalog.fromEnvironment();
         final SubTaskCatalog rollupCatalog = catalog == null
                 ? () -> org.dempsay.utils.exceptional.api.ExceptionalResponse.success(
@@ -55,7 +42,7 @@ public final class HeedLauncher {
         final OllamaClient ollama = new OllamaClient(config.ollamaUrl(),
                 config.ollamaModel(), OllamaClient.DEFAULT_TIMEOUT);
         final DailySummarizer summarizer = new DailySummarizer(entries, mappings,
-                catalog, summaries, posts, config.workingHours(), clock);
+                catalog, stores.summaries(), stores.unmatchedPosts(), config.workingHours(), clock);
         final HttpAdapter adapter = HttpAdapter.start(config).response();
         final StateEndpoint state = new StateEndpoint(events, entries, mappings,
                 catalog, replies, new StateEndpoint.Runtime(
@@ -73,11 +60,6 @@ public final class HeedLauncher {
         Runtime.getRuntime().addShutdownHook(new Thread(STOP::countDown));
         STOP.await();
         adapter.close();
-    }
-
-    private static <T> AetherResourceStore<T> fs(final HeedConfig config,
-            final Class<T> type, final String name) {
-        return new FileSystemAetherResourceStore<>(config.dataDirectory().resolve(name), type);
     }
 
     private static HeedConfig configuration() throws IOException {

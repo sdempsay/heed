@@ -21,14 +21,17 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import org.dempsay.aether.api.store.AetherResourceStore;
-import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
 import org.dempsay.heed.api.CheckInEntry;
 import org.dempsay.heed.api.DailySummary;
 import org.dempsay.heed.api.PresenceEvent;
 import org.dempsay.heed.api.WorkingHours;
 import org.dempsay.heed.core.config.HeedConfig;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.DailySummaryStore;
+import org.dempsay.heed.core.port.PresenceEventStore;
 import org.dempsay.heed.core.service.DailySummarizer;
+import org.dempsay.heed.store.HeedStoreFactory;
+import org.dempsay.heed.store.HeedStoreGraph;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
@@ -41,9 +44,9 @@ import org.dempsay.utils.exceptional.api.ExceptionalResponse;
  */
 public class PresenceEventsEndpointTest {
 
-    private AetherPresenceEventStore store;
-    private AetherCheckInEntryStore checkInEntries;
-    private AetherDailySummaryStore summaries;
+    private PresenceEventStore store;
+    private CheckInEntryStore checkInEntries;
+    private DailySummaryStore summaries;
     private HttpAdapter adapter;
 
     /**
@@ -53,8 +56,8 @@ public class PresenceEventsEndpointTest {
      */
     @Before
     public void setUp() {
-        final AetherResourceStore<PresenceEvent> eventStore = new InMemoryAetherResourceStore<>();
-        store = new AetherPresenceEventStore(eventStore);
+        final HeedStoreGraph stores = HeedStoreFactory.create(false, null);
+        store = stores.presenceEvents();
         // Fixed clock well after the fixture timestamps so the skew guard
         // does not reject them; the skew test uses its own adapter.
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
@@ -69,15 +72,15 @@ public class PresenceEventsEndpointTest {
         assertTrue(started.wasNoError());
         adapter = started.response();
         final Clock now = Clock.fixed(Instant.parse("2027-01-01T00:00:00Z"), ZoneOffset.UTC);
-        checkInEntries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
-        summaries = new AetherDailySummaryStore(new InMemoryAetherResourceStore<>());
+        checkInEntries = stores.entries();
+        summaries = stores.summaries();
         adapter.createContext("/events", new PresenceEventsEndpoint(store, now,
                 HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
                 new DailySummarizer(checkInEntries,
-                        new AetherMappingRecordStore(new InMemoryAetherResourceStore<>()),
+                        stores.mappings(),
                         new FakeSubTaskCatalog(),
                         summaries,
-                        new AetherUnmatchedPostStore(new InMemoryAetherResourceStore<>()),
+                        stores.unmatchedPosts(),
                         WorkingHours.defaults(), now)));
     }
 
@@ -233,8 +236,8 @@ public class PresenceEventsEndpointTest {
     public void rejectsBatchBeyondClockSkew() throws Exception {
         // Fixed Studio clock: anything after 2026-12-07T15:00:00Z + 5 min
         // of tolerated skew is agent-clock skew.
-        final AetherResourceStore<PresenceEvent> eventStore = new InMemoryAetherResourceStore<>();
-        final AetherPresenceEventStore skewedStore = new AetherPresenceEventStore(eventStore);
+        final HeedStoreGraph skewed = HeedStoreFactory.create(false, null);
+        final PresenceEventStore skewedStore = skewed.presenceEvents();
         final ExceptionalResponse<HttpAdapter> started = HttpAdapter.start(new HeedConfig(
                 InetAddress.getLoopbackAddress(),
                 0,
@@ -249,11 +252,11 @@ public class PresenceEventsEndpointTest {
         skewedAdapter.createContext("/events", new PresenceEventsEndpoint(skewedStore,
                 Clock.fixed(Instant.parse("2026-12-07T15:00:00Z"), ZoneOffset.UTC),
                 HeedConfig.DEFAULT_MAX_CLOCK_SKEW,
-                new DailySummarizer(new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>()),
-                        new AetherMappingRecordStore(new InMemoryAetherResourceStore<>()),
+                new DailySummarizer(skewed.entries(),
+                        skewed.mappings(),
                         new FakeSubTaskCatalog(),
-                        new AetherDailySummaryStore(new InMemoryAetherResourceStore<>()),
-                        new AetherUnmatchedPostStore(new InMemoryAetherResourceStore<>()),
+                        skewed.summaries(),
+                        skewed.unmatchedPosts(),
                         WorkingHours.defaults(),
                         Clock.fixed(Instant.parse("2026-12-07T15:00:00Z"), ZoneOffset.UTC))));
         try {

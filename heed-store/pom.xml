@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <parent>
+    <groupId>org.dempsay.heed</groupId>
+    <artifactId>heed</artifactId>
+    <version>1.1.0-SNAPSHOT</version>
+    <relativePath>../pom.xml</relativePath>
+  </parent>
+
+  <artifactId>heed-store</artifactId>
+  <packaging>jar</packaging>
+
+  <properties>
+    <felix.bundle.exportcontents>org.dempsay.heed.store,org.dempsay.heed.store.*</felix.bundle.exportcontents>
+  </properties>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.dempsay.heed</groupId>
+      <artifactId>heed-api</artifactId>
+      <version>1.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <groupId>org.dempsay.heed</groupId>
+      <artifactId>heed-core</artifactId>
+      <version>1.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <groupId>org.dempsay.utils</groupId>
+      <artifactId>exceptional</artifactId>
+      <version>1.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <groupId>org.dempsay.aether</groupId>
+      <artifactId>aether-api</artifactId>
+      <version>1.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <groupId>org.dempsay.aether</groupId>
+      <artifactId>aether-store-fs</artifactId>
+      <version>1.1.0-SNAPSHOT</version>
+    </dependency>
+    <dependency>
+      <groupId>org.dempsay.aether</groupId>
+      <artifactId>aether-store-memory</artifactId>
+      <version>1.1.0-SNAPSHOT</version>
+    </dependency>
+    <!-- JUnit 4 tests; the felix parent has no junit-support profile. -->
+    <dependency>
+      <groupId>junit</groupId>
+      <artifactId>junit</artifactId>
+      <version>4.13.2</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+</project>

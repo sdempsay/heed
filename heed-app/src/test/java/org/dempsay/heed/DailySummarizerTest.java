@@ -20,7 +20,6 @@ import org.dempsay.aether.api.store.AetherAck;
 import org.dempsay.aether.api.store.AetherPersisted;
 import org.dempsay.aether.api.store.AetherResourceStore;
 import org.dempsay.aether.api.store.UpdateOptions;
-import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
 import org.dempsay.heed.api.CheckInEntry;
 import org.dempsay.heed.api.DailySummary;
 import org.dempsay.heed.api.MappingRecord;
@@ -28,7 +27,14 @@ import org.dempsay.heed.api.SubTask;
 import org.dempsay.heed.api.SubTaskSplit;
 import org.dempsay.heed.api.UnmatchedPost;
 import org.dempsay.heed.api.WorkingHours;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.DailySummaryStore;
+import org.dempsay.heed.core.port.MappingRecordStore;
+import org.dempsay.heed.core.port.UnmatchedPostStore;
 import org.dempsay.heed.core.service.DailySummarizer;
+import org.dempsay.heed.store.AetherMappingRecordStore;
+import org.dempsay.heed.store.HeedStoreFactory;
+import org.dempsay.heed.store.HeedStoreGraph;
 import org.dempsay.utils.exceptional.api.ExceptionalListener;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
@@ -51,11 +57,11 @@ public class DailySummarizerTest {
     private static final Clock CLOCK =
             Clock.fixed(Instant.parse("2026-12-06T15:00:00Z"), ZoneOffset.UTC);
 
-    private AetherCheckInEntryStore entries;
-    private AetherMappingRecordStore mappings;
+    private CheckInEntryStore entries;
+    private MappingRecordStore mappings;
     private FakeSubTaskCatalog catalog;
-    private AetherDailySummaryStore summaries;
-    private AetherUnmatchedPostStore posts;
+    private DailySummaryStore summaries;
+    private UnmatchedPostStore posts;
     private DailySummarizer summarizer;
 
     /**
@@ -65,11 +71,12 @@ public class DailySummarizerTest {
      */
     @Before
     public void setUp() {
-        entries = new AetherCheckInEntryStore(new InMemoryAetherResourceStore<>());
-        mappings = new AetherMappingRecordStore(new InMemoryAetherResourceStore<>());
+        final HeedStoreGraph stores = HeedStoreFactory.create(false, null);
+        entries = stores.entries();
+        mappings = stores.mappings();
         catalog = new FakeSubTaskCatalog();
-        summaries = new AetherDailySummaryStore(new InMemoryAetherResourceStore<>());
-        posts = new AetherUnmatchedPostStore(new InMemoryAetherResourceStore<>());
+        summaries = stores.summaries();
+        posts = stores.unmatchedPosts();
         summarizer = new DailySummarizer(entries, mappings, catalog, summaries, posts,
                 WorkingHours.defaults(), CLOCK);
     }

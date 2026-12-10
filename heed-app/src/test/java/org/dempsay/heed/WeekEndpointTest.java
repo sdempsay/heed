@@ -23,15 +23,16 @@ import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
 
-import org.dempsay.aether.api.store.AetherResourceStore;
-import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
 import org.dempsay.heed.api.CheckInEntry;
-import org.dempsay.heed.api.MappingRecord;
 import org.dempsay.heed.api.SubTask;
 import org.dempsay.heed.api.SubTaskSplit;
 import org.dempsay.heed.api.WorkingHours;
 import org.dempsay.heed.core.config.HeedConfig;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.MappingRecordStore;
 import org.dempsay.heed.core.service.WeeklyRollup;
+import org.dempsay.heed.store.HeedStoreFactory;
+import org.dempsay.heed.store.HeedStoreGraph;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
@@ -50,8 +51,8 @@ public class WeekEndpointTest {
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final ZoneId ZONE = ZoneId.of("America/Chicago");
 
-    private AetherCheckInEntryStore entries;
-    private AetherMappingRecordStore mappings;
+    private CheckInEntryStore entries;
+    private MappingRecordStore mappings;
     private FakeSubTaskCatalog catalog;
     private HttpAdapter adapter;
 
@@ -62,10 +63,9 @@ public class WeekEndpointTest {
      */
     @Before
     public void setUp() {
-        entries = new AetherCheckInEntryStore(
-                new InMemoryAetherResourceStore<CheckInEntry>());
-        mappings = new AetherMappingRecordStore(
-                new InMemoryAetherResourceStore<MappingRecord>());
+        final HeedStoreGraph stores = HeedStoreFactory.create(false, null);
+        entries = stores.entries();
+        mappings = stores.mappings();
         catalog = new FakeSubTaskCatalog();
         final WeeklyRollup rollup = new WeeklyRollup(entries, mappings, catalog,
                 WorkingHours.defaults(),
