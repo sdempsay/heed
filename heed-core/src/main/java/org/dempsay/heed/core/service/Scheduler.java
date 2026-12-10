@@ -1,4 +1,4 @@
-package org.dempsay.heed;
+package org.dempsay.heed.core.service;
 
 import java.time.Duration;
 import java.time.Instant;

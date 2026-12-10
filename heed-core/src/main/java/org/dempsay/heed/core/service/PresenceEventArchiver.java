@@ -1,4 +1,4 @@
-package org.dempsay.heed;
+package org.dempsay.heed.core.service;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.Objects;
 
 import org.dempsay.heed.api.PresenceEvent;
+import org.dempsay.heed.core.port.PresenceEventStore;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

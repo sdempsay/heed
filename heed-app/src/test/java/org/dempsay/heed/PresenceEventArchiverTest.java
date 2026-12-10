@@ -19,6 +19,7 @@ import org.dempsay.heed.api.MappingRecord;
 import org.dempsay.heed.api.PresenceEvent;
 import org.dempsay.heed.api.PresenceEventType;
 import org.dempsay.heed.api.SubTaskSplit;
+import org.dempsay.heed.core.service.PresenceEventArchiver;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

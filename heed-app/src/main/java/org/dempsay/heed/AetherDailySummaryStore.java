@@ -6,6 +6,7 @@ import org.dempsay.aether.api.access.AetherPrincipal;
 import org.dempsay.aether.api.store.AetherPersisted;
 import org.dempsay.aether.api.store.AetherResourceStore;
 import org.dempsay.heed.api.DailySummary;
+import org.dempsay.heed.core.port.DailySummaryStore;
 import org.dempsay.utils.exceptional.api.ExceptionalListener;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 

@@ -29,6 +29,7 @@ import org.dempsay.heed.api.PresenceEvent;
 import org.dempsay.heed.api.PresenceEventType;
 import org.dempsay.heed.api.SubTaskSplit;
 import org.dempsay.heed.api.WorkingHours;
+import org.dempsay.heed.core.config.HeedConfig;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

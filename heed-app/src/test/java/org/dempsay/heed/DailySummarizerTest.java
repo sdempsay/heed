@@ -28,6 +28,7 @@ import org.dempsay.heed.api.SubTask;
 import org.dempsay.heed.api.SubTaskSplit;
 import org.dempsay.heed.api.UnmatchedPost;
 import org.dempsay.heed.api.WorkingHours;
+import org.dempsay.heed.core.service.DailySummarizer;
 import org.dempsay.utils.exceptional.api.ExceptionalListener;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 

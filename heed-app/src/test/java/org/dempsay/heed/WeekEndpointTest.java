@@ -30,6 +30,8 @@ import org.dempsay.heed.api.MappingRecord;
 import org.dempsay.heed.api.SubTask;
 import org.dempsay.heed.api.SubTaskSplit;
 import org.dempsay.heed.api.WorkingHours;
+import org.dempsay.heed.core.config.HeedConfig;
+import org.dempsay.heed.core.service.WeeklyRollup;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

@@ -17,6 +17,11 @@ import org.dempsay.heed.api.PromptReply;
 import org.dempsay.heed.api.StructuredRecord;
 import org.dempsay.heed.api.UnmatchedPost;
 import org.dempsay.heed.api.WorkingHours;
+import org.dempsay.heed.core.config.HeedConfig;
+import org.dempsay.heed.core.port.SubTaskCatalog;
+import org.dempsay.heed.core.service.DailySummarizer;
+import org.dempsay.heed.core.service.Scheduler;
+import org.dempsay.heed.core.service.WeeklyRollup;
 
 /** Production entry point for the container and foreground service. */
 public final class HeedLauncher {

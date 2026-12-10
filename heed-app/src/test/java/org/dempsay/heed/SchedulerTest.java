@@ -17,6 +17,8 @@ import org.dempsay.heed.api.PromptPolicy;
 import org.dempsay.heed.api.PromptReply;
 import org.dempsay.heed.api.ReplyKind;
 import org.dempsay.heed.api.WorkingHours;
+import org.dempsay.heed.core.config.HeedConfig;
+import org.dempsay.heed.core.service.Scheduler;
 
 /**
  * Tests for {@link Scheduler}: every policy outcome, the working-hours

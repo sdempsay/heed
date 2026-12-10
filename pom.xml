@@ -19,6 +19,7 @@
 
   <modules>
     <module>heed-api</module>
+    <module>heed-core</module>
     <module>heed-app</module>
   </modules>
 

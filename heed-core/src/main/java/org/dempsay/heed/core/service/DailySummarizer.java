@@ -1,4 +1,4 @@
-package org.dempsay.heed;
+package org.dempsay.heed.core.service;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -20,6 +20,11 @@ import org.dempsay.heed.api.SubTask;
 import org.dempsay.heed.api.SubTaskSplit;
 import org.dempsay.heed.api.UnmatchedPost;
 import org.dempsay.heed.api.WorkingHours;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.DailySummaryStore;
+import org.dempsay.heed.core.port.MappingRecordStore;
+import org.dempsay.heed.core.port.SubTaskCatalog;
+import org.dempsay.heed.core.port.UnmatchedPostStore;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

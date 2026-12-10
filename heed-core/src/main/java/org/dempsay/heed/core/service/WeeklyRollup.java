@@ -1,4 +1,4 @@
-package org.dempsay.heed;
+package org.dempsay.heed.core.service;
 
 import java.time.Clock;
 import java.time.DayOfWeek;
@@ -21,6 +21,10 @@ import org.dempsay.heed.api.SubTask;
 import org.dempsay.heed.api.SubTaskSplit;
 import org.dempsay.heed.api.WeeklyReport;
 import org.dempsay.heed.api.WorkingHours;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.MappingRecordStore;
+import org.dempsay.heed.core.port.Redaction;
+import org.dempsay.heed.core.port.SubTaskCatalog;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

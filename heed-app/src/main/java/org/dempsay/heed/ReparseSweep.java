@@ -6,6 +6,8 @@ import java.util.Objects;
 
 import org.dempsay.heed.api.CheckInEntry;
 import org.dempsay.heed.api.StructuredRecord;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.StructuredRecordStore;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

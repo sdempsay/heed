@@ -15,6 +15,7 @@ import com.sun.net.httpserver.HttpHandler;
 
 import org.dempsay.heed.api.PromptReply;
 import org.dempsay.heed.api.ReplyKind;
+import org.dempsay.heed.core.port.PromptReplyStore;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
 

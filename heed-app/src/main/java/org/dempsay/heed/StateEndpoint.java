@@ -24,6 +24,12 @@ import org.dempsay.heed.api.PresenceWindow;
 import org.dempsay.heed.api.PromptPolicy;
 import org.dempsay.heed.api.PromptReply;
 import org.dempsay.heed.api.SubTask;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.MappingRecordStore;
+import org.dempsay.heed.core.port.PresenceEventStore;
+import org.dempsay.heed.core.port.PromptReplyStore;
+import org.dempsay.heed.core.port.SubTaskCatalog;
+import org.dempsay.heed.core.service.Scheduler;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
 

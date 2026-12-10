@@ -17,6 +17,8 @@ import org.dempsay.heed.api.CheckInEntry;
 import org.dempsay.heed.api.PresenceEvent;
 import org.dempsay.heed.api.PresenceWindow;
 import org.dempsay.heed.api.SubTaskSplit;
+import org.dempsay.heed.core.port.CheckInEntryStore;
+import org.dempsay.heed.core.port.PresenceEventStore;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
 

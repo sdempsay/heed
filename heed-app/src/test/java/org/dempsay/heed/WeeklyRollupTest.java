@@ -22,6 +22,8 @@ import org.dempsay.heed.api.SubTask;
 import org.dempsay.heed.api.SubTaskSplit;
 import org.dempsay.heed.api.WeeklyReport;
 import org.dempsay.heed.api.WorkingHours;
+import org.dempsay.heed.core.port.Redaction;
+import org.dempsay.heed.core.service.WeeklyRollup;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**
