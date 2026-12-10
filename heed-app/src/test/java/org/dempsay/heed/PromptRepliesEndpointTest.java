@@ -21,6 +21,9 @@ import org.junit.Test;
 
 import org.dempsay.aether.api.store.AetherResourceStore;
 import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
+import org.dempsay.heed.api.PromptReply;
+import org.dempsay.heed.api.ReplyKind;
+import org.dempsay.heed.api.WorkingHours;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

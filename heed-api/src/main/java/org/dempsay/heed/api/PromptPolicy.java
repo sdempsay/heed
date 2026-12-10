@@ -1,4 +1,4 @@
-package org.dempsay.heed;
+package org.dempsay.heed.api;
 
 /**
  * Prompt policy returned by the scheduler for {@code GET /state}

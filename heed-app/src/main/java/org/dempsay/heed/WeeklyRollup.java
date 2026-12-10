@@ -15,6 +15,12 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 
+import org.dempsay.heed.api.CheckInEntry;
+import org.dempsay.heed.api.MappingRecord;
+import org.dempsay.heed.api.SubTask;
+import org.dempsay.heed.api.SubTaskSplit;
+import org.dempsay.heed.api.WeeklyReport;
+import org.dempsay.heed.api.WorkingHours;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

@@ -1,4 +1,4 @@
-package org.dempsay.heed;
+package org.dempsay.heed.api;
 
 import java.time.Instant;
 import java.time.LocalDate;

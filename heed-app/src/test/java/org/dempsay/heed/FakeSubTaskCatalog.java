@@ -3,6 +3,7 @@ package org.dempsay.heed;
 import java.util.ArrayList;
 import java.util.List;
 
+import org.dempsay.heed.api.SubTask;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

@@ -12,6 +12,8 @@ import java.util.Objects;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
+import org.dempsay.heed.api.PresenceWindow;
+import org.dempsay.heed.api.PromptPolicy;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
 

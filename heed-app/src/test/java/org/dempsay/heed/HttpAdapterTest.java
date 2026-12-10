@@ -18,6 +18,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.Test;
 
+import org.dempsay.heed.api.WorkingHours;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

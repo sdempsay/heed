@@ -1,4 +1,4 @@
-package org.dempsay.heed;
+package org.dempsay.heed.api;
 
 /**
  * Kind of machine-presence transition reported by the agent.

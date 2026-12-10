@@ -13,6 +13,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 
+import org.dempsay.heed.api.CheckInEntry;
+import org.dempsay.heed.api.PresenceEvent;
+import org.dempsay.heed.api.PresenceWindow;
+import org.dempsay.heed.api.SubTaskSplit;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 import org.dempsay.utils.exceptional.api.ExceptionalSupplier;
 

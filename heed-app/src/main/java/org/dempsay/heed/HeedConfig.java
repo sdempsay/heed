@@ -5,6 +5,8 @@ import java.time.Duration;
 import java.nio.file.Path;
 import java.util.Objects;
 
+import org.dempsay.heed.api.WorkingHours;
+
 /** Studio service configuration. */
 @SuppressWarnings("ParameterNumber")
 public record HeedConfig(

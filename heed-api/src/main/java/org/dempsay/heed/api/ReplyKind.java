@@ -1,4 +1,4 @@
-package org.dempsay.heed;
+package org.dempsay.heed.api;
 
 /**
  * One-tap reply the agent can send in place of a free-text check-in

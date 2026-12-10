@@ -24,6 +24,11 @@ import org.junit.Test;
 
 import org.dempsay.aether.api.store.AetherResourceStore;
 import org.dempsay.aether.store.memory.InMemoryAetherResourceStore;
+import org.dempsay.heed.api.CheckInEntry;
+import org.dempsay.heed.api.PresenceEvent;
+import org.dempsay.heed.api.PresenceEventType;
+import org.dempsay.heed.api.SubTaskSplit;
+import org.dempsay.heed.api.WorkingHours;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

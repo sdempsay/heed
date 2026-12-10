@@ -15,6 +15,7 @@ import com.sun.net.httpserver.HttpServer;
 
 import org.junit.Test;
 
+import org.dempsay.heed.api.SubTask;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

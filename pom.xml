@@ -18,6 +18,7 @@
   <description>LAN presence and check-in service for the Dempsay studio workflow</description>
 
   <modules>
+    <module>heed-api</module>
     <module>heed-app</module>
   </modules>
 

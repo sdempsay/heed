@@ -2,6 +2,7 @@ package org.dempsay.heed;
 
 import java.util.List;
 
+import org.dempsay.heed.api.DailySummary;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

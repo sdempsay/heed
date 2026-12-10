@@ -11,6 +11,8 @@ import java.util.Objects;
 import org.junit.After;
 import org.junit.Test;
 
+import org.dempsay.heed.api.PresenceWindow;
+import org.dempsay.heed.api.PromptPolicy;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

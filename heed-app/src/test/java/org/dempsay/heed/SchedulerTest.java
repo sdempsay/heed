@@ -9,6 +9,15 @@ import java.util.List;
 
 import org.junit.Test;
 
+import org.dempsay.heed.api.CheckInEntry;
+import org.dempsay.heed.api.Decision;
+import org.dempsay.heed.api.PresenceEvent;
+import org.dempsay.heed.api.PresenceEventType;
+import org.dempsay.heed.api.PromptPolicy;
+import org.dempsay.heed.api.PromptReply;
+import org.dempsay.heed.api.ReplyKind;
+import org.dempsay.heed.api.WorkingHours;
+
 /**
  * Tests for {@link Scheduler}: every policy outcome, the working-hours
  * boundaries, and the away-recovery flow (TODO items 7–8, FR-1, FR-2,

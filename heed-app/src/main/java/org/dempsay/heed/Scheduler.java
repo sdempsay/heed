@@ -9,6 +9,16 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 
+import org.dempsay.heed.api.CheckInEntry;
+import org.dempsay.heed.api.Decision;
+import org.dempsay.heed.api.PresenceEvent;
+import org.dempsay.heed.api.PresenceEventType;
+import org.dempsay.heed.api.PresenceWindow;
+import org.dempsay.heed.api.PromptPolicy;
+import org.dempsay.heed.api.PromptReply;
+import org.dempsay.heed.api.ReplyKind;
+import org.dempsay.heed.api.WorkingHours;
+
 /**
  * Prompt scheduler (PRD 5.2, FR-1, FR-2, FR-8, FR-9): decides the
  * prompt policy from observed presence events, check-in entries, and

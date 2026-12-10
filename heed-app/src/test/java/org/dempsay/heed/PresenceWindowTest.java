@@ -10,6 +10,10 @@ import java.util.List;
 
 import org.junit.Test;
 
+import org.dempsay.heed.api.PresenceEvent;
+import org.dempsay.heed.api.PresenceEventType;
+import org.dempsay.heed.api.PresenceWindow;
+
 /**
  * Tests for {@link PresenceWindow} derivation and its clock-skew guard.
  *

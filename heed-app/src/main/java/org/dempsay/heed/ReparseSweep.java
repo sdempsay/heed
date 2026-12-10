@@ -4,6 +4,8 @@ import java.time.Clock;
 import java.util.List;
 import java.util.Objects;
 
+import org.dempsay.heed.api.CheckInEntry;
+import org.dempsay.heed.api.StructuredRecord;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

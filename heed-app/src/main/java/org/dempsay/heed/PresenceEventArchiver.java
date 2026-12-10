@@ -5,6 +5,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Objects;
 
+import org.dempsay.heed.api.PresenceEvent;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
 /**

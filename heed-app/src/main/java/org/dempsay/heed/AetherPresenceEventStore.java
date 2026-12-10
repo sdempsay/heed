@@ -8,6 +8,7 @@ import org.dempsay.aether.api.failure.AetherException;
 import org.dempsay.aether.api.failure.AetherFailure;
 import org.dempsay.aether.api.store.AetherPersisted;
 import org.dempsay.aether.api.store.AetherResourceStore;
+import org.dempsay.heed.api.PresenceEvent;
 import org.dempsay.utils.exceptional.api.ExceptionalListener;
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
