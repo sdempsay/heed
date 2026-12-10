@@ -7,8 +7,9 @@
 # repository credentials. Copying the one host-built shaded jar keeps the
 # image build hermetic and reproducible.
 #
-# Build the jar first, then build the image:
-#   JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn -q verify
+# Build the jar first with a clean target, then build the image. A clean
+# build ensures the wildcard below matches exactly one executable jar:
+#   JAVA_HOME=$(/usr/libexec/java_home -v 21) mvn clean install
 #   docker build -t heed:local .
 
 FROM eclipse-temurin:21-jre

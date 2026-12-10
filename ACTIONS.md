@@ -925,6 +925,9 @@ see TODO.md for what needs doing next.
 - `HeedLauncher.main` gained a `--probe` delegation to `HealthProbe` so
   the single exec jar serves both service and health check; `HealthProbe`
   already honored `HEED_PORT` (read at line 13, default 18765).
+- `.dockerignore` limits the Docker build context to the Dockerfile and the
+  host-built executable jar. The documented `mvn clean install` prevents the
+  Dockerfile wildcard from matching multiple stale executable jars.
 - `Dockerfile` rewritten runtime-only: `eclipse-temurin:21-jre`, copies
   `heed-app/target/*-exec.jar` to `/app/heed.jar`, unprivileged `heed`
   user, `EXPOSE 18765`, `VOLUME /data`, `ENTRYPOINT ["java","-jar",
@@ -947,4 +950,4 @@ see TODO.md for what needs doing next.
   `java -jar ... --probe` exited 0 (and exited 1 against a dead port,
   proving HEED_PORT is honored), clean SIGTERM shutdown. `docker build
   -t heed:todo29-verify .` succeeded (image removed afterwards).
-- Changes not committed, per instruction. TODO 25 untouched.
+- Committed in `47bc17f`; TODO 25 remains untouched.

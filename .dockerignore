@@ -1,0 +1,6 @@
+# Runtime image context: only the Dockerfile and host-built executable jar.
+**
+!Dockerfile
+!heed-app/
+!heed-app/target/
+!heed-app/target/*-exec.jar
