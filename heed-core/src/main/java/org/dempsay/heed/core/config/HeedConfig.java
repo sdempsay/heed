@@ -1,4 +1,4 @@
-package org.dempsay.heed;
+package org.dempsay.heed.core.config;
 
 import java.net.InetAddress;
 import java.time.Duration;

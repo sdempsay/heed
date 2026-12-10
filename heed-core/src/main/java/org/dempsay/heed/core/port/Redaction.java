@@ -1,4 +1,4 @@
-package org.dempsay.heed;
+package org.dempsay.heed.core.port;
 
 import org.dempsay.utils.exceptional.api.ExceptionalResponse;
 
