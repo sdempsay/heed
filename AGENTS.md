@@ -23,6 +23,7 @@ Heed follows the issue-based rules no-carrier adopted on 2026-12-11:
   index, and issue status lives on GitHub.
 - **PRs don't edit `TODO.md` or `ACTIONS.md`.**
 - The issue, branch, and `Fixes #N` commit flow is unchanged.
+- **Never use GitHub `@mention` syntax for internal agents in PR descriptions or comments.** Refer to agents by plain name or role (for example, `tami` or `Swift reviewer`) so GitHub does not notify or tag an unrelated real user. This rule is tracked in issue #33.
 
 The reference instructions at `~/opencode-work/no-carrier/AGENTS.md` follow
 these rules on no-carrier `master`; this file states them here so agents do
