@@ -22,11 +22,13 @@ A single-user LAN service and a menu-bar agent that between them
 pry a real picture of where the day went out of presence events,
 check-ins, and one-tap replies — then roll it up weekly. It runs on
 the JDK's `com.sun.net.httpserver`, stores everything append-only in
-Aether, and optionally asks Ollama to phrase the prompts and parse
-the answers. When Ollama is down, nothing is dropped: raw text is
-kept, flagged `parsed: false`, and re-parsed on a sweep once Ollama
-returns. The system would rather keep your messy truth than lose it
-to an unavailable language model.
+Aether, and optionally asks a chat model to phrase the prompts and
+parse the answers. The default is native Ollama; an OpenAI-compatible
+router such as LiteLLM can be configured instead. When the model is
+down, nothing is dropped: raw text is kept, flagged `parsed: false`,
+and re-parsed on a sweep once the model returns. The system would
+rather keep your messy truth than lose it to an unavailable language
+model.
 
 It is deliberately not a product. No accounts, no sync, no telemetry,
 no onboarding flow that ends in a demo video. It binds one LAN
@@ -82,16 +84,46 @@ swift test
 For a local foreground run, provide an API-key file and launch the production
 entry point. Defaults are `HEED_BIND_ADDRESS=127.0.0.1`, `HEED_PORT=18765`,
 `HEED_DATA_DIR=/data`, `/run/secrets/heed_api_key`,
-`http://host.docker.internal:11434`, model `qwen4`, and
-`America/Chicago`:
+`http://host.docker.internal:11434`, model `qwen4`,
+`HEED_LLM_API=ollama`, and `America/Chicago`:
 
 ```bash
 HEED_API_KEY_FILE=/path/to/heed_api_key \
   java -jar heed-app/target/heed-app-1.1.0-SNAPSHOT-exec.jar
 ```
 
+Prompt phrasing and reply parsing talk to native Ollama
+(`POST /api/chat`, response `message.content`) unless an
+OpenAI-compatible endpoint is configured. To route through LiteLLM or
+another `/v1/chat/completions` server, set the base URL, API style, and
+optional Bearer key. The key is read from the first source that
+supplies one: `HEED_LLM_API_KEY_FILE`, then
+`/run/secrets/heed_llm_api_key` when that file exists, then
+`HEED_LLM_API_KEY`. A blank key sends no `Authorization` header. When
+`HEED_LLM_API` is unset, a URL whose path contains `/v1` or
+`/chat/completions` selects the OpenAI-compatible dialect; otherwise
+Ollama native is used. Existing `HEED_OLLAMA_URL` and
+`HEED_OLLAMA_MODEL` still name the endpoint and model.
+
+```bash
+HEED_API_KEY_FILE=/path/to/heed_api_key \
+  HEED_OLLAMA_URL=http://llm-router:4000 \
+  HEED_OLLAMA_MODEL=qwen4 \
+  HEED_LLM_API=openai \
+  HEED_LLM_API_KEY_FILE=/path/to/heed_llm_api_key \
+  java -jar heed-app/target/heed-app-1.1.0-SNAPSHOT-exec.jar
+```
+
+A down, slow, or degraded model still falls back to a canned prompt
+and stores unparsed entries with `parsed: false` (PRD 5.2, FR-4,
+FR-5).
+
 Docker Compose uses `compose.yaml`, persists `/data`, and reads the key from
-`secrets/heed_api_key` (create that file with mode 0600). The image is
+`secrets/heed_api_key` (create that file with mode 0600). To send the
+LLM Bearer key as a Docker secret, create `secrets/heed_llm_api_key`
+(mode 0600), uncomment the `heed_llm_api_key` entries in
+`compose.yaml`, and point `HEED_OLLAMA_URL` / `HEED_LLM_API` at the
+router. Do not commit either secret file. The image is
 runtime-only — there is no Maven stage in the Dockerfile — so build the
 `-exec` jar on the host first (`JAVA_HOME="$(/usr/libexec/java_home -v 21)" mvn clean install`), then `docker compose up`.
 The clean build is intentional: the Dockerfile wildcard expects one executable

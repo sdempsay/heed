@@ -46,7 +46,10 @@ public final class HeedLauncher {
                 ? () -> org.dempsay.utils.exceptional.api.ExceptionalResponse.success(
                         java.util.List.of()) : catalog;
         final OllamaClient ollama = new OllamaClient(config.ollamaUrl(),
-                config.ollamaModel(), OllamaClient.DEFAULT_TIMEOUT);
+                config.ollamaModel(), OllamaClient.DEFAULT_TIMEOUT,
+                OllamaClient.resolveApiStyle(System.getenv("HEED_LLM_API"),
+                        config.ollamaUrl()),
+                llmApiKey());
         final DailySummarizer summarizer = new DailySummarizer(entries, mappings,
                 catalog, stores.summaries(), stores.unmatchedPosts(), config.workingHours(), clock);
         final HttpAdapter adapter = HttpAdapter.start(config).response();
@@ -90,6 +93,11 @@ public final class HeedLauncher {
         final Path data = Path.of(env("HEED_DATA_DIR", "/data"));
         final String ollama = env("HEED_OLLAMA_URL", "http://host.docker.internal:11434");
         final String model = env("HEED_OLLAMA_MODEL", HeedConfig.DEFAULT_OLLAMA_MODEL);
+        // Resolve API style and optional LLM key at config time so a typo
+        // or empty secret fails startup closed rather than on the first
+        // prompt.
+        OllamaClient.resolveApiStyle(System.getenv("HEED_LLM_API"), ollama);
+        llmApiKey();
         final String zone = env("HEED_TIME_ZONE", "America/Chicago");
         final WorkingHours hours = new WorkingHours(WorkingHours.defaults().days(),
                 WorkingHours.defaults().start(), WorkingHours.defaults().end(),
@@ -102,5 +110,11 @@ public final class HeedLauncher {
     private static String env(final String name, final String fallback) {
         final String value = System.getenv(name);
         return value == null || value.isBlank() ? fallback : value;
+    }
+
+    private static String llmApiKey() throws IOException {
+        return LlmSettings.apiKey(System.getenv("HEED_LLM_API_KEY_FILE"),
+                Path.of(LlmSettings.DEFAULT_KEY_FILE),
+                System.getenv("HEED_LLM_API_KEY"));
     }
 }
