@@ -10,11 +10,23 @@ services:
       HEED_PORT: "18765"
       HEED_DATA_DIR: /data
       HEED_API_KEY_FILE: /run/secrets/heed_api_key
+      # Native Ollama (default). Point HEED_OLLAMA_URL at the Ollama host.
       HEED_OLLAMA_URL: http://host.docker.internal:11434
+      HEED_OLLAMA_MODEL: qwen4
+      HEED_LLM_API: ollama
+      # OpenAI-compatible / LiteLLM example (uncomment and edit; do not
+      # commit a real key or a private hostname):
+      # HEED_OLLAMA_URL: http://llm-router:4000
+      # HEED_OLLAMA_MODEL: qwen4
+      # HEED_LLM_API: openai
+      # HEED_LLM_API_KEY_FILE: /run/secrets/heed_llm_api_key
     volumes:
       - heed-data:/data
     secrets:
       - heed_api_key
+      # Uncomment when routing through an authenticated OpenAI-compatible
+      # endpoint, and create secrets/heed_llm_api_key (mode 0600):
+      # - heed_llm_api_key
     extra_hosts:
       - "host.docker.internal:host-gateway"
     restart: unless-stopped
@@ -31,3 +43,5 @@ volumes:
 secrets:
   heed_api_key:
     file: ./secrets/heed_api_key
+  # heed_llm_api_key:
+  #   file: ./secrets/heed_llm_api_key
